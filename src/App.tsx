@@ -143,6 +143,13 @@ export function App() {
       } else {
         setSelectedMovie(null)
         setTab(r.tab)
+        const p = new URLSearchParams(window.location.search)
+        if (r.tab === 'browse') {
+          setBrowseCat(p.get('cat') || 'phim-le')
+          setBrowsePage(Number(p.get('page')) || 1)
+        } else if (r.tab === 'search') {
+          setQuery(p.get('q') || '')
+        }
       }
     }
     window.addEventListener('popstate', onPopState)
@@ -155,14 +162,15 @@ export function App() {
   const [homeSections, setHomeSections] = useState<{ title: string; items: MovieItem[] }[]>([])
   const [homeLoading, setHomeLoading] = useState(true)
 
-  // Browse state
-  const [browseCat, setBrowseCat] = useState('phim-le')
-  const [browsePage, setBrowsePage] = useState(1)
+  // Browse state (synced with ?cat=...&page=...)
+  const initialParams = new URLSearchParams(window.location.search)
+  const [browseCat, setBrowseCat] = useState(initialParams.get('cat') || 'phim-le')
+  const [browsePage, setBrowsePage] = useState(Number(initialParams.get('page')) || 1)
   const [browseMovies, setBrowseMovies] = useState<MovieItem[]>([])
   const [browseLoading, setBrowseLoading] = useState(false)
 
-  // Search state
-  const [query, setQuery] = useState('')
+  // Search state (synced with ?q=...)
+  const [query, setQuery] = useState(initialParams.get('q') || '')
   const [searchResults, setSearchResults] = useState<MovieItem[]>([])
   const [searching, setSearching] = useState(false)
 
@@ -387,6 +395,7 @@ export function App() {
                   onClick={() => {
                     setBrowseCat(t.id)
                     setBrowsePage(1)
+                    navigateUrl(`/kham-pha?cat=${t.id}&page=1`)
                   }}
                   className={`shrink-0 rounded-xl px-4 py-2 text-xs font-bold ${
                     browseCat === t.id ? 'bg-[#F5C451] text-[#0A0A14]' : 'bg-white/10 text-white hover:bg-white/20'
@@ -410,7 +419,11 @@ export function App() {
             <div className="flex items-center justify-center gap-2 pt-4">
               <button
                 disabled={browsePage <= 1}
-                onClick={() => setBrowsePage((p) => Math.max(1, p - 1))}
+                onClick={() => {
+                  const next = Math.max(1, browsePage - 1)
+                  setBrowsePage(next)
+                  navigateUrl(`/kham-pha?cat=${browseCat}&page=${next}`)
+                }}
                 className="rounded-xl bg-white/10 px-4 py-2 text-xs font-bold disabled:opacity-30"
               >
                 Trang trước
@@ -419,7 +432,11 @@ export function App() {
                 Trang {browsePage}
               </span>
               <button
-                onClick={() => setBrowsePage((p) => p + 1)}
+                onClick={() => {
+                  const next = browsePage + 1
+                  setBrowsePage(next)
+                  navigateUrl(`/kham-pha?cat=${browseCat}&page=${next}`)
+                }}
                 className="rounded-xl bg-white/10 px-4 py-2 text-xs font-bold hover:bg-white/20"
               >
                 Trang sau
@@ -432,7 +449,12 @@ export function App() {
               <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/40" />
               <input
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value
+                  setQuery(val)
+                  const nextUrl = val.trim() ? `/tim-kiem?q=${encodeURIComponent(val.trim())}` : '/tim-kiem'
+                  window.history.replaceState({}, '', nextUrl)
+                }}
                 placeholder="Nhập tên phim cần tìm (VSMOV + CineStream + MotPhim)..."
                 className="w-full rounded-2xl border border-white/15 bg-[#141724] py-3 pl-11 pr-4 text-sm text-white placeholder:text-white/40 focus:border-[#F5C451] focus:outline-none"
               />
@@ -564,6 +586,11 @@ export function App() {
           initialServerIndex={playerState.serverIdx}
           initialEpisodeIndex={playerState.epIdx}
           initialPositionSec={playerState.posSec}
+          onEpisodeChange={(epSlug, svIdx) => {
+            const srcParam = playerState.detail.source !== 'vsmov' ? `&src=${playerState.detail.source}` : ''
+            const nextUrl = `/xem-phim/${encodeURIComponent(playerState.detail.slug)}?tap=${encodeURIComponent(epSlug)}&sv=${svIdx}${srcParam}`
+            window.history.replaceState({}, '', nextUrl)
+          }}
           onClose={goBackStep}
         />
       )}

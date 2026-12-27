@@ -64,6 +64,7 @@ interface Props {
   initialServerIndex: number
   initialEpisodeIndex: number
   initialPositionSec: number
+  onEpisodeChange?: (epSlug: string, serverIdx: number) => void
   onClose: () => void
 }
 
@@ -73,6 +74,7 @@ export function PlayerModal({
   initialServerIndex,
   initialEpisodeIndex,
   initialPositionSec,
+  onEpisodeChange,
   onClose,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -106,6 +108,7 @@ export function PlayerModal({
   // Load stream
   useEffect(() => {
     if (!currentEp) return
+    onEpisodeChange?.(currentEp.slug || String(epIdx + 1), serverIdx)
     let hls: Hls | null = null
     let cancelled = false
     setLoading(true)

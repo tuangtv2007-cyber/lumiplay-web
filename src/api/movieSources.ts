@@ -39,49 +39,71 @@ function decodeHtml(text: string): string {
 }
 
 // ── 1. VSMOV ──────────────────────────────────────────────────────────────
-export async function getVsmovList(type: string, page = 1): Promise<MovieItem[]> {
+export async function getVsmovListPaged(type: string, page = 1): Promise<{ items: MovieItem[]; totalPages: number }> {
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const data = await fetchJson<any>(`https://vsmov.com/api/danh-sach/${type}?page=${page}`)
-    const items = data?.items || []
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return items.map((it: any): MovieItem => ({
-      name: String(it.name || ''),
-      originName: String(it.origin_name || ''),
-      slug: String(it.slug || ''),
-      posterUrl: fixImg(it.poster_url || it.thumb_url, 'https://vsmov.com'),
-      thumbUrl: fixImg(it.thumb_url || it.poster_url, 'https://vsmov.com'),
-      year: Number(it.year) || undefined,
-      quality: typeof it.quality === 'string' ? it.quality : 'HD',
-      lang: typeof it.lang === 'string' ? it.lang : '',
-      episodeCurrent: typeof it.episode_current === 'string' ? it.episode_current : '',
-      source: 'vsmov',
-    }))
+    const items = (data?.items || []).map(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (it: any): MovieItem => ({
+        name: String(it.name || ''),
+        originName: String(it.origin_name || ''),
+        slug: String(it.slug || ''),
+        posterUrl: fixImg(it.poster_url || it.thumb_url, 'https://vsmov.com'),
+        thumbUrl: fixImg(it.thumb_url || it.poster_url, 'https://vsmov.com'),
+        year: Number(it.year) || undefined,
+        quality: typeof it.quality === 'string' ? it.quality : 'HD',
+        lang: typeof it.lang === 'string' ? it.lang : '',
+        episodeCurrent: typeof it.episode_current === 'string' ? it.episode_current : '',
+        source: 'vsmov',
+      })
+    )
+    const totalPages =
+      Number(data?.pagination?.totalPages) ||
+      Number(data?.params?.pagination?.totalPages) ||
+      Number(data?.totalPages) ||
+      50
+    return { items, totalPages }
   } catch {
-    return []
+    return { items: [], totalPages: 1 }
+  }
+}
+
+export async function getVsmovList(type: string, page = 1): Promise<MovieItem[]> {
+  return (await getVsmovListPaged(type, page)).items
+}
+
+export async function getVsmovCategoryPaged(slug: string, page = 1): Promise<{ items: MovieItem[]; totalPages: number }> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = await fetchJson<any>(`https://vsmov.com/api/the-loai/${slug}?page=${page}`)
+    const items = (data?.items || []).map(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (it: any): MovieItem => ({
+        name: String(it.name || ''),
+        originName: String(it.origin_name || ''),
+        slug: String(it.slug || ''),
+        posterUrl: fixImg(it.poster_url || it.thumb_url, 'https://vsmov.com'),
+        thumbUrl: fixImg(it.thumb_url || it.poster_url, 'https://vsmov.com'),
+        year: Number(it.year) || undefined,
+        quality: typeof it.quality === 'string' ? it.quality : 'HD',
+        episodeCurrent: typeof it.episode_current === 'string' ? it.episode_current : '',
+        source: 'vsmov',
+      })
+    )
+    const totalPages =
+      Number(data?.pagination?.totalPages) ||
+      Number(data?.params?.pagination?.totalPages) ||
+      Number(data?.totalPages) ||
+      50
+    return { items, totalPages }
+  } catch {
+    return { items: [], totalPages: 1 }
   }
 }
 
 export async function getVsmovCategory(slug: string, page = 1): Promise<MovieItem[]> {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = await fetchJson<any>(`https://vsmov.com/api/the-loai/${slug}?page=${page}`)
-    const items = data?.items || []
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return items.map((it: any): MovieItem => ({
-      name: String(it.name || ''),
-      originName: String(it.origin_name || ''),
-      slug: String(it.slug || ''),
-      posterUrl: fixImg(it.poster_url || it.thumb_url, 'https://vsmov.com'),
-      thumbUrl: fixImg(it.thumb_url || it.poster_url, 'https://vsmov.com'),
-      year: Number(it.year) || undefined,
-      quality: typeof it.quality === 'string' ? it.quality : 'HD',
-      episodeCurrent: typeof it.episode_current === 'string' ? it.episode_current : '',
-      source: 'vsmov',
-    }))
-  } catch {
-    return []
-  }
+  return (await getVsmovCategoryPaged(slug, page)).items
 }
 
 export async function searchVsmov(keyword: string): Promise<MovieItem[]> {

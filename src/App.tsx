@@ -16,7 +16,9 @@ import {
 import {
   getPhimApiLatest,
   getVsmovCategory,
+  getVsmovCategoryPaged,
   getVsmovList,
+  getVsmovListPaged,
   searchMotphim,
   searchPhimApi,
   searchVsmov,
@@ -182,6 +184,7 @@ export function App() {
   const initialParams = new URLSearchParams(window.location.search)
   const [browseCat, setBrowseCat] = useState(initialParams.get('cat') || 'phim-le')
   const [browsePage, setBrowsePage] = useState(Number(initialParams.get('page')) || 1)
+  const [browseTotalPages, setBrowseTotalPages] = useState(1)
   const [browseMovies, setBrowseMovies] = useState<MovieItem[]>([])
   const [browseLoading, setBrowseLoading] = useState(false)
 
@@ -335,11 +338,12 @@ export function App() {
     setBrowseLoading(true)
     const loader =
       ['hanh-dong', 'tinh-cam', 'hoat-hinh', 'vien-tuong', 'kinh-di', 'co-trang'].includes(browseCat)
-        ? getVsmovCategory(browseCat, browsePage)
-        : getVsmovList(browseCat === 'phim-moi-cap-nhhat' ? 'phim-moi-cap-nhat' : browseCat, browsePage)
-    loader.then((list) => {
+        ? getVsmovCategoryPaged(browseCat, browsePage)
+        : getVsmovListPaged(browseCat === 'phim-moi-cap-nhhat' ? 'phim-moi-cap-nhat' : browseCat, browsePage)
+    loader.then(({ items, totalPages }) => {
       if (!cancelled) {
-        setBrowseMovies(list)
+        setBrowseMovies(items)
+        setBrowseTotalPages(Math.max(1, totalPages))
         setBrowseLoading(false)
         window.scrollTo({ top: 0, behavior: 'smooth' })
       }
@@ -728,7 +732,8 @@ export function App() {
                 ))}
               </div>
             )}
-            <div className="flex items-center justify-center gap-2 pt-4">
+            {/* Numbered Pagination Bar (< 1 2 3 ... Total >) */}
+            <div className="flex flex-wrap items-center justify-center gap-1.5 pt-4">
               <button
                 disabled={browsePage <= 1}
                 onClick={() => {
@@ -736,22 +741,60 @@ export function App() {
                   setBrowsePage(next)
                   navigateUrl(`/kham-pha?cat=${browseCat}&page=${next}`)
                 }}
-                className="rounded-xl bg-white/10 px-4 py-2 text-xs font-bold disabled:opacity-30"
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-white transition hover:bg-white/20 disabled:opacity-30"
               >
-                Trang trước
+                <ChevronLeft size={16} />
               </button>
-              <span className="rounded-xl bg-[#F5C451] px-4 py-2 text-xs font-bold text-[#0A0A14]">
-                Trang {browsePage}
-              </span>
+
+              {(() => {
+                const pages: (number | '...')[] = []
+                const total = Math.max(1, browseTotalPages)
+                const cur = browsePage
+                if (total <= 7) {
+                  for (let i = 1; i <= total; i++) pages.push(i)
+                } else {
+                  pages.push(1)
+                  if (cur > 3) pages.push('...')
+                  const start = Math.max(2, cur - 1)
+                  const end = Math.min(total - 1, cur + 1)
+                  for (let i = start; i <= end; i++) pages.push(i)
+                  if (cur < total - 2) pages.push('...')
+                  pages.push(total)
+                }
+                return pages.map((p, idx) =>
+                  p === '...' ? (
+                    <span key={`dots-${idx}`} className="px-2 text-xs text-white/40">
+                      ...
+                    </span>
+                  ) : (
+                    <button
+                      key={p}
+                      onClick={() => {
+                        setBrowsePage(p)
+                        navigateUrl(`/kham-pha?cat=${browseCat}&page=${p}`)
+                      }}
+                      className={`h-9 min-w-9 rounded-xl px-2.5 text-xs font-bold transition ${
+                        p === cur
+                          ? 'bg-[#F5C451] text-[#0A0A14] shadow-md'
+                          : 'bg-white/10 text-white hover:bg-white/20'
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  )
+                )
+              })()}
+
               <button
+                disabled={browsePage >= browseTotalPages}
                 onClick={() => {
-                  const next = browsePage + 1
+                  const next = Math.min(browseTotalPages, browsePage + 1)
                   setBrowsePage(next)
                   navigateUrl(`/kham-pha?cat=${browseCat}&page=${next}`)
                 }}
-                className="rounded-xl bg-white/10 px-4 py-2 text-xs font-bold hover:bg-white/20"
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-white transition hover:bg-white/20 disabled:opacity-30"
               >
-                Trang sau
+                <ChevronRight size={16} />
               </button>
             </div>
           </div>

@@ -242,13 +242,34 @@ export function App() {
     }
   }, [tab, browseCat, browsePage])
 
-  // Debounced Search
+  // Debounced Search with smart title-prefix ranking (starts-with > word-starts-with > contains)
   useEffect(() => {
     const q = query.trim()
     if (!q) {
       setSearchResults([])
       return
     }
+    const normalizeVi = (s: string) =>
+      s
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+
+    const normQ = normalizeVi(q)
+    const rankMovie = (m: MovieItem): number => {
+      const n1 = normalizeVi(m.name)
+      const n2 = normalizeVi(m.originName || '')
+      if (n1.startsWith(normQ) || n2.startsWith(normQ)) return 0
+      const words = `${n1} ${n2}`.split(' ')
+      if (words.some((w) => w.startsWith(normQ))) return 1
+      if (n1.includes(normQ) || n2.includes(normQ)) return 2
+      return 3
+    }
+
     let cancelled = false
     const timer = setTimeout(async () => {
       setSearching(true)
@@ -261,8 +282,14 @@ export function App() {
         seen.add(k)
         return true
       })
-      setSearchResults(merged)
+      const ranked = merged
+        .map((m) => ({ m, r: rankMovie(m) }))
+        .filter((x) => x.r < 3)
+        .sort((a, b) => a.r - b.r)
+        .map((x) => x.m)
+      setSearchResults(ranked.length > 0 ? ranked : merged)
       setSearching(false)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
     }, 350)
     return () => {
       cancelled = true

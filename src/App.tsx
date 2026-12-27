@@ -4,11 +4,14 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
+  Download,
   Home,
   Play,
   Search,
   Settings,
+  Smartphone,
   Trash2,
+  Tv,
 } from 'lucide-react'
 import {
   getPhimApiLatest,
@@ -187,6 +190,25 @@ export function App() {
   // Library & Settings
   const [historyFilter, setHistoryFilter] = useState('')
   const [sources, setSources] = useState<ApiSourceConfig[]>(() => loadSources())
+  const [showDownloadMenu, setShowDownloadMenu] = useState(false)
+  const [latestApkUrl, setLatestApkUrl] = useState(
+    'https://github.com/tuangtv2007-cyber/LumiPlay/releases/latest'
+  )
+  const [latestApkVer, setLatestApkVer] = useState('Mới nhất')
+
+  // Auto-sync latest Android APK release from GitHub
+  useEffect(() => {
+    fetch('https://api.github.com/repos/tuangtv2007-cyber/LumiPlay/releases/latest')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data) return
+        if (data.tag_name) setLatestApkVer(String(data.tag_name))
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const apk = Array.isArray(data.assets) ? data.assets.find((a: any) => String(a.name || '').endsWith('.apk')) : null
+        if (apk?.browser_download_url) setLatestApkUrl(String(apk.browser_download_url))
+      })
+      .catch(() => {})
+  }, [])
   const [syncNonce, setSyncNonce] = useState(0)
   const [isSyncing, setIsSyncing] = useState(false)
   const [syncMsg, setSyncMsg] = useState('')
@@ -415,6 +437,55 @@ export function App() {
                 {label}
               </button>
             ))}
+
+            {/* Cobephim-style "Tải ứng dụng LumiPlay" dropdown (auto-synced with GitHub Releases) */}
+            <div className="relative ml-2">
+              <button
+                onClick={() => setShowDownloadMenu((v) => !v)}
+                className="flex items-center gap-2 rounded-xl bg-white/[0.08] px-3 py-1.5 text-left ring-1 ring-white/10 transition hover:bg-white/15 hover:ring-[#F5C451]/60"
+              >
+                <Download size={16} className="text-[#F5C451]" />
+                <div className="leading-tight">
+                  <span className="block text-[10px] text-white/65">Tải ứng dụng</span>
+                  <span className="block text-xs font-extrabold text-white">LumiPlay</span>
+                </div>
+              </button>
+
+              {showDownloadMenu && (
+                <div className="absolute right-0 mt-2 w-72 rounded-2xl border border-white/15 bg-[#141826]/95 p-4 shadow-2xl backdrop-blur-xl">
+                  <div className="flex items-center gap-3">
+                    <img src="/icon-512.png" alt="LumiPlay" className="h-12 w-12 rounded-xl shadow-md" />
+                    <div>
+                      <p className="text-xs font-bold text-white">Chọn thiết bị để tải & cài đặt</p>
+                      <p className="mt-0.5 text-[11px] text-[#F5C451]">Phiên bản {latestApkVer} (GitHub)</p>
+                    </div>
+                  </div>
+                  <div className="mt-3.5 grid grid-cols-2 gap-2">
+                    <a
+                      href={latestApkUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={() => setShowDownloadMenu(false)}
+                      className="flex items-center justify-center gap-1.5 rounded-xl bg-white/10 py-2.5 text-xs font-bold text-white ring-1 ring-white/15 transition hover:bg-[#F5C451] hover:text-[#0A0A14]"
+                    >
+                      <Tv size={15} /> Android TV
+                    </a>
+                    <a
+                      href={latestApkUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={() => setShowDownloadMenu(false)}
+                      className="flex items-center justify-center gap-1.5 rounded-xl bg-white/10 py-2.5 text-xs font-bold text-white ring-1 ring-white/15 transition hover:bg-[#F5C451] hover:text-[#0A0A14]"
+                    >
+                      <Smartphone size={15} /> Điện thoại
+                    </a>
+                  </div>
+                  <p className="mt-2.5 text-center text-[10px] text-white/45">
+                    iPhone/iPad: Mở Safari → Chia sẻ → Thêm vào MH chính
+                  </p>
+                </div>
+              )}
+            </div>
           </nav>
         </div>
       </header>

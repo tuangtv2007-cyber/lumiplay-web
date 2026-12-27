@@ -83,6 +83,7 @@ export function PlayerModal({
   const [epIdx, setEpIdx] = useState(initialEpisodeIndex)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [fallbackEmbed, setFallbackEmbed] = useState<string | null>(null)
   const [playing, setPlaying] = useState(true)
   const [muted, setMuted] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
@@ -113,6 +114,7 @@ export function PlayerModal({
     let cancelled = false
     setLoading(true)
     setError(null)
+    setFallbackEmbed(null)
     setNextCountdown(null)
     setCues([])
 
@@ -133,7 +135,12 @@ export function PlayerModal({
         const video = videoRef.current
         if (!video) return
         if (!resolved.m3u8Url) {
-          setError('Không tìm thấy luồng video trực tiếp cho tập này. Hãy thử đổi nguồn phim khác.')
+          if (resolved.embedUrl) {
+            setFallbackEmbed(resolved.embedUrl)
+            setLoading(false)
+            return
+          }
+          setError('Không tìm thấy luồng video cho tập này. Hãy thử đổi nguồn phim khác.')
           setLoading(false)
           return
         }
@@ -257,7 +264,23 @@ export function PlayerModal({
       onMouseMove={() => setShowControls(true)}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black select-none"
     >
-      <video
+      {fallbackEmbed ? (
+        <div className="relative h-full w-full">
+          <iframe
+            src={fallbackEmbed}
+            allowFullScreen
+            allow="autoplay; fullscreen; picture-in-picture"
+            className="h-full w-full border-0"
+          />
+          <button
+            onClick={onClose}
+            className="absolute left-4 top-4 z-40 flex h-10 w-10 items-center justify-center rounded-full bg-black/70 text-white hover:bg-[#F5C451] hover:text-[#0A0A14]"
+          >
+            <ArrowLeft size={20} />
+          </button>
+        </div>
+      ) : (
+        <video
         ref={videoRef}
         playsInline
         onClick={togglePlay}
@@ -290,6 +313,7 @@ export function PlayerModal({
         }}
         className="h-full w-full object-contain"
       />
+      )}
 
       {cinemaMode && <div className="pointer-events-none fixed inset-0 bg-black/25" />}
 
@@ -355,7 +379,7 @@ export function PlayerModal({
       )}
 
       {/* Top & Bottom Controls */}
-      {showControls && !error && (
+      {showControls && !error && !fallbackEmbed && (
         <div className="pointer-events-none absolute inset-0 flex flex-col justify-between bg-gradient-to-b from-black/75 via-transparent to-black/85 p-4">
           {/* Top Bar */}
           <div className="pointer-events-auto flex items-center gap-3">

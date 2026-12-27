@@ -341,6 +341,26 @@ export async function resolveEpisodeStream(episode: EpisodeItem): Promise<Resolv
       return { m3u8Url: null, embedUrl: embed, referer: 'https://motphime.com/', subtitles: [] }
     }
   }
+  // VSMOV streamvsmov /video/<uuid> -> direct /stream/<uuid>/master.m3u8
+  const vsMatch = embed.match(/^(https?:\/\/[^/]+)\/video\/([a-f0-9-]{8,})/i)
+  if (vsMatch) {
+    const origin = vsMatch[1]
+    const uuid = vsMatch[2]
+    const m3u8Url = `${origin}/stream/${uuid}/master.m3u8`
+    let subtitles: SubtitleTrack[] = []
+    try {
+      const html = await fetchText(embed, `${origin}/`)
+      const vtts = Array.from(html.matchAll(/https?:\/\/[^"'\s<>\\]+\.vtt[^"'\s<>\\]*/g)).map((m) => m[0])
+      subtitles = Array.from(new Set(vtts)).map((u, idx) => ({
+        name: u.includes('vi') ? 'Tiếng Việt' : u.includes('en') ? 'English' : `Phụ đề #${idx + 1}`,
+        url: u,
+        code: u.includes('en') ? 'en' : 'vi',
+      }))
+    } catch {
+      // ignore subtitle fetch error
+    }
+    return { m3u8Url, embedUrl: embed, referer: `${origin}/`, subtitles }
+  }
   // Try extracting .m3u8 from embed HTML (e.g. VSMOV player page)
   if (embed) {
     try {

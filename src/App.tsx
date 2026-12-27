@@ -643,9 +643,9 @@ export function App() {
           />
         ) : tab === 'home' ? (
           <div className="space-y-8 pb-6">
-            {/* Full-Screen VSMOV-Style Cinematic Hero Banner with Crossfade + Slide-Up + Progress Thumbnails */}
+            {/* Compact VSMOV-Style Cinematic Hero Banner */}
             {hero ? (
-              <div className="group/hero relative h-[78vh] min-h-[480px] max-h-[680px] w-full overflow-hidden bg-[#0A0A14]">
+              <div className="group/hero relative h-[52vh] min-h-[340px] max-h-[440px] w-full overflow-hidden bg-[#0A0A14]">
                 {/* Stacked crossfading backdrops (zero black flash) */}
                 {heroMovies.map((hm, idx) => (
                   <img
@@ -680,13 +680,13 @@ export function App() {
                 </button>
 
                 {/* Hero Content + Thumbnail Strip */}
-                <div className="absolute inset-x-0 bottom-0 mx-auto flex max-w-[1440px] items-end justify-between px-4 pb-10 sm:px-8 lg:px-14">
-                  <div key={hero.slug} className="animate-hero-text max-w-xl space-y-3">
+                <div className="absolute inset-x-0 bottom-0 mx-auto flex max-w-[1440px] items-end justify-between px-4 pb-6 sm:px-8 lg:px-14">
+                  <div key={hero.slug} className="animate-hero-text max-w-xl space-y-2.5">
                     <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#F5C451]">
                       ★ PHIM ĐỀ CỬ LUMIPLAY
                     </p>
 
-                    <h1 className="line-clamp-2 py-1 text-3xl font-black uppercase leading-snug tracking-tight text-white drop-shadow-xl sm:text-4xl lg:text-5xl">
+                    <h1 className="line-clamp-2 py-0.5 text-2xl font-black uppercase leading-snug tracking-tight text-white drop-shadow-xl sm:text-3xl lg:text-4xl">
                       {hero.name}
                     </h1>
 

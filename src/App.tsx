@@ -53,19 +53,39 @@ const TOPIC_CARDS = [
 
 const GENRE_OPTIONS = [
   { id: '', label: 'Tất cả thể loại' },
-  { id: 'hanh-dong', label: 'Hành Động' },
-  { id: 'tinh-cam', label: 'Tình Cảm' },
-  { id: 'hai-huoc', label: 'Hài Hước' },
-  { id: 'co-trang', label: 'Cổ Trang' },
-  { id: 'tam-ly', label: 'Tâm Lý' },
-  { id: 'hinh-su', label: 'Hình Sự' },
-  { id: 'vien-tuong', label: 'Viễn Tưởng' },
-  { id: 'phieu-luu', label: 'Phiêu Lưu' },
-  { id: 'kinh-di', label: 'Kinh Dị' },
-  { id: 'hoat-hinh', label: 'Hoạt Hình' },
-  { id: 'vo-thuat', label: 'Võ Thuật' },
   { id: 'bi-an', label: 'Bí Ẩn' },
+  { id: 'chien-tranh', label: 'Chiến Tranh' },
+  { id: 'chinh-kich', label: 'Chính Kịch' },
+  { id: 'co-trang', label: 'Cổ Trang' },
   { id: 'gia-dinh', label: 'Gia Đình' },
+  { id: 'gia-tuong', label: 'Giả Tưởng' },
+  { id: 'giat-gan', label: 'Giật Gân' },
+  { id: 'hai-huoc', label: 'Hài Hước' },
+  { id: 'hanh-dong', label: 'Hành Động' },
+  { id: 'hinh-su', label: 'Hình Sự' },
+  { id: 'hoat-hinh', label: 'Hoạt Hình' },
+  { id: 'hoc-duong', label: 'Học Đường' },
+  { id: 'khoa-hoc', label: 'Khoa Học Viễn Tưởng' },
+  { id: 'kiem-hiep', label: 'Kiếm Hiệp' },
+  { id: 'kinh-di', label: 'Kinh Dị' },
+  { id: 'lang-man', label: 'Lãng Mạn' },
+  { id: 'lgbt', label: 'LGBT' },
+  { id: 'lich-su', label: 'Lịch Sử' },
+  { id: 'phieu-luu', label: 'Phiêu Lưu' },
+  { id: 'am-nhac', label: 'Phim Nhạc' },
+  { id: 'tai-lieu', label: 'Tài Liệu' },
+  { id: 'tam-ly', label: 'Tâm Lý' },
+  { id: 'thanh-xuan', label: 'Thanh Xuân' },
+  { id: 'than-thoai', label: 'Thần Thoại' },
+  { id: 'the-thao', label: 'Thể Thao' },
+  { id: 'thieu-nhi', label: 'Thiếu Nhi' },
+  { id: 'tien-hiep', label: 'Tiên Hiệp' },
+  { id: 'tinh-cam', label: 'Tình Cảm' },
+  { id: 'toi-pham', label: 'Tội Phạm' },
+  { id: 'truyen-hinh-thuc-te', label: 'Truyền Hình Thực Tế' },
+  { id: 'vien-tuong', label: 'Viễn Tưởng' },
+  { id: 'vo-thuat', label: 'Võ Thuật' },
+  { id: 'xa-hoi-den', label: 'Xã Hội Đen' },
 ]
 
 const COUNTRY_OPTIONS = [
@@ -79,9 +99,37 @@ const COUNTRY_OPTIONS = [
   { id: 'hong-kong', label: 'Hồng Kông' },
   { id: 'dai-loan', label: 'Đài Loan' },
   { id: 'an-do', label: 'Ấn Độ' },
+  { id: 'anh', label: 'Anh' },
+  { id: 'phap', label: 'Pháp' },
+  { id: 'duc', label: 'Đức' },
+  { id: 'canada', label: 'Canada' },
+  { id: 'uc', label: 'Úc' },
+  { id: 'tay-ban-nha', label: 'Tây Ban Nha' },
+  { id: 'y', label: 'Ý' },
+  { id: 'nga', label: 'Nga' },
+  { id: 'philippines', label: 'Philippines' },
+  { id: 'indonesia', label: 'Indonesia' },
+  { id: 'malaysia', label: 'Malaysia' },
+  { id: 'singapore', label: 'Singapore' },
+  { id: 'mexico', label: 'Mexico' },
+  { id: 'brazil', label: 'Brazil' },
+  { id: 'tho-nhi-ky', label: 'Thổ Nhĩ Kỳ' },
+  { id: 'thuy-dien', label: 'Thụy Điển' },
+  { id: 'dan-mach', label: 'Đan Mạch' },
+  { id: 'na-uy', label: 'Na Uy' },
+  { id: 'ha-lan', label: 'Hà Lan' },
+  { id: 'ba-lan', label: 'Ba Lan' },
+  { id: 'quoc-gia-khac', label: 'Quốc Gia Khác' },
 ]
 
-const YEAR_OPTIONS = ['', '2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2018']
+const YEAR_OPTIONS = ['', ...Array.from({ length: 2026 - 1900 + 1 }, (_, i) => String(2026 - i))]
+
+const STATUS_OPTIONS = [
+  { id: '', label: 'Tất cả trạng thái' },
+  { id: 'ongoing', label: 'Đang chiếu' },
+  { id: 'completed', label: 'Đã hoàn tất' },
+  { id: 'upcoming', label: 'Sắp chiếu' },
+]
 
 export function App() {
   // URL-synced route state
@@ -220,10 +268,12 @@ export function App() {
   const [browseGenre, setBrowseGenre] = useState(initialParams.get('genre') || '')
   const [browseCountry, setBrowseCountry] = useState(initialParams.get('country') || '')
   const [browseYear, setBrowseYear] = useState(initialParams.get('year') || '')
+  const [browseStatus, setBrowseStatus] = useState(initialParams.get('status') || '')
   const [browseSort, setBrowseSort] = useState<'latest' | 'year' | 'name'>('latest')
   const [draftGenre, setDraftGenre] = useState(initialParams.get('genre') || '')
   const [draftCountry, setDraftCountry] = useState(initialParams.get('country') || '')
   const [draftYear, setDraftYear] = useState(initialParams.get('year') || '')
+  const [draftStatus, setDraftStatus] = useState(initialParams.get('status') || '')
   const [draftSort, setDraftSort] = useState<'latest' | 'year' | 'name'>('latest')
   const [browsePage, setBrowsePage] = useState(Number(initialParams.get('page')) || 1)
   const [browseTotalPages, setBrowseTotalPages] = useState(1)
@@ -393,6 +443,13 @@ export function App() {
         if (browseYear && !(!browseGenre && !browseCountry)) {
           finalItems = finalItems.filter((m) => String(m.year || '') === browseYear)
         }
+        if (browseStatus === 'completed') {
+          finalItems = finalItems.filter((m) => /full|hoàn tất/i.test(m.episodeCurrent || ''))
+        } else if (browseStatus === 'ongoing') {
+          finalItems = finalItems.filter((m) => /tập\s*\d+/i.test(m.episodeCurrent || '') && !/hoàn tất/i.test(m.episodeCurrent || ''))
+        } else if (browseStatus === 'upcoming') {
+          finalItems = finalItems.filter((m) => /trailer|sắp chiếu/i.test(m.episodeCurrent || ''))
+        }
         if (browseSort === 'year') {
           finalItems.sort((a, b) => (b.year || 0) - (a.year || 0))
         } else if (browseSort === 'name') {
@@ -407,7 +464,7 @@ export function App() {
     return () => {
       cancelled = true
     }
-  }, [tab, browseCat, browseGenre, browseCountry, browseYear, browseSort, browsePage])
+  }, [tab, browseCat, browseGenre, browseCountry, browseYear, browseStatus, browseSort, browsePage])
 
   // Debounced Search with smart title-prefix ranking (starts-with > word-starts-with > contains)
   useEffect(() => {
@@ -785,10 +842,12 @@ export function App() {
                       setDraftGenre('')
                       setDraftCountry('')
                       setDraftYear('')
+                      setDraftStatus('')
                       setDraftSort('latest')
                       setBrowseGenre('')
                       setBrowseCountry('')
                       setBrowseYear('')
+                      setBrowseStatus('')
                       setBrowseSort('latest')
                       setBrowsePage(1)
                       navigateUrl(`/kham-pha?cat=${browseCat}&page=1`)
@@ -802,12 +861,14 @@ export function App() {
                       setBrowseGenre(draftGenre)
                       setBrowseCountry(draftCountry)
                       setBrowseYear(draftYear)
+                      setBrowseStatus(draftStatus)
                       setBrowseSort(draftSort)
                       setBrowsePage(1)
                       const p = new URLSearchParams({ cat: browseCat, page: '1' })
                       if (draftGenre) p.set('genre', draftGenre)
                       if (draftCountry) p.set('country', draftCountry)
                       if (draftYear) p.set('year', draftYear)
+                      if (draftStatus) p.set('status', draftStatus)
                       navigateUrl(`/kham-pha?${p.toString()}`)
                     }}
                     className="rounded-xl bg-[#F5C451] px-4 py-2 text-xs font-extrabold text-[#0A0A14] shadow-md transition hover:brightness-110"
@@ -817,7 +878,7 @@ export function App() {
                 </div>
               </div>
 
-              <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
                 <div>
                   <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-white/50">
                     Thể loại
@@ -868,6 +929,22 @@ export function App() {
                 </div>
                 <div>
                   <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-white/50">
+                    Trạng thái
+                  </label>
+                  <select
+                    value={draftStatus}
+                    onChange={(e) => setDraftStatus(e.target.value)}
+                    className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2 text-xs text-white focus:border-[#F5C451] focus:outline-none"
+                  >
+                    {STATUS_OPTIONS.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-white/50">
                     Sắp xếp
                   </label>
                   <select
@@ -876,7 +953,7 @@ export function App() {
                     className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2 text-xs text-white focus:border-[#F5C451] focus:outline-none"
                   >
                     <option value="latest">Mới cập nhật</option>
-                    <option value="year">Năm mới nhất</option>
+                    <option value="year">Năm sản xuất</option>
                     <option value="name">Tên A → Z</option>
                   </select>
                 </div>

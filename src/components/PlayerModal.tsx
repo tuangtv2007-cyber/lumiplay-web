@@ -79,11 +79,15 @@ export function PlayerModal({
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
+  const hlsRef = useRef<Hls | null>(null)
+  const lastSavedSecRef = useRef<number>(-1)
+  const hideTimerRef = useRef<number | null>(null)
   const [serverIdx] = useState(initialServerIndex)
   const [epIdx, setEpIdx] = useState(initialEpisodeIndex)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [fallbackEmbed, setFallbackEmbed] = useState<string | null>(null)
+  const [hudToast, setHudToast] = useState<string | null>(null)
   const [playing, setPlaying] = useState(true)
   const [muted, setMuted] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
@@ -147,7 +151,17 @@ export function PlayerModal({
 
         const streamUrl = resolved.m3u8Url
         if (Hls.isSupported()) {
-          hls = new Hls({ maxBufferLength: 30, enableWorker: true })
+          hls = new Hls({
+            maxBufferLength: 60,
+            maxMaxBufferLength: 120,
+            backBufferLength: 30,
+            lowLatencyMode: false,
+            enableWorker: true,
+            startFragPrefetch: true,
+            fragLoadingMaxRetry: 6,
+            levelLoadingMaxRetry: 4,
+          })
+          hlsRef.current = hls
           hls.loadSource(streamUrl)
           hls.attachMedia(video)
           hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -156,6 +170,12 @@ export function PlayerModal({
             }
             video.play().catch(() => {})
             setLoading(false)
+          })
+          hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, (_e, data) => {
+            if (data.subtitleTracks.length > 0 && hls) {
+              hls.subtitleTrack = 0
+              hls.subtitleDisplay = true
+            }
           })
           hls.on(Hls.Events.ERROR, (_e, data) => {
             if (data.fatal) {
@@ -194,6 +214,7 @@ export function PlayerModal({
     return () => {
       cancelled = true
       hls?.destroy()
+      hlsRef.current = null
     }
   }, [currentEp?.slug, serverIdx])
 
@@ -254,6 +275,19 @@ export function PlayerModal({
     }
   }
 
+  const showToast = (msg: string) => {
+    setHudToast(msg)
+    window.setTimeout(() => setHudToast((cur) => (cur === msg ? null : cur)), 2200)
+  }
+
+  const pokeControls = () => {
+    setShowControls(true)
+    if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current)
+    if (playing && !showSettings && !showEpisodes) {
+      hideTimerRef.current = window.setTimeout(() => setShowControls(false), 3200)
+    }
+  }
+
   const activeCue = subEnabled
     ? cues.find((c) => currentTime >= c.start && currentTime <= c.end)?.text || ''
     : ''
@@ -261,7 +295,7 @@ export function PlayerModal({
   return (
     <div
       ref={containerRef}
-      onMouseMove={() => setShowControls(true)}
+      onMouseMove={pokeControls}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black select-none"
     >
       {fallbackEmbed ? (
@@ -290,7 +324,9 @@ export function PlayerModal({
           const v = e.currentTarget
           setCurrentTime(v.currentTime)
           setDuration(v.duration || 0)
-          if (Math.floor(v.currentTime) % 5 === 0 && currentEp && v.duration > 0) {
+          const sec = Math.floor(v.currentTime)
+          if (sec > 0 && sec % 10 === 0 && sec !== lastSavedSecRef.current && currentEp && v.duration > 0) {
+            lastSavedSecRef.current = sec
             saveWatchProgress({
               slug: movie.slug,
               source: movie.source,
@@ -316,6 +352,12 @@ export function PlayerModal({
       )}
 
       {cinemaMode && <div className="pointer-events-none fixed inset-0 bg-black/25" />}
+
+      {hudToast && (
+        <div className="pointer-events-none absolute top-16 left-1/2 z-40 -translate-x-1/2 rounded-xl bg-black/80 px-4 py-2 text-xs font-bold text-[#F5C451] ring-1 ring-white/15 backdrop-blur-md">
+          {hudToast}
+        </div>
+      )}
 
       {/* Custom Subtitle Overlay */}
       {activeCue && (
@@ -469,8 +511,25 @@ export function PlayerModal({
                   </button>
                 )}
                 <button
-                  onClick={() => setSubEnabled(!subEnabled)}
-                  className={`rounded-lg p-2 ${subEnabled && subtitles.length > 0 ? 'text-[#F5C451]' : 'text-white/60'} hover:bg-white/10`}
+                  onClick={() => {
+                    const next = !subEnabled
+                    setSubEnabled(next)
+                    if (hlsRef.current) {
+                      hlsRef.current.subtitleDisplay = next
+                      if (next && hlsRef.current.subtitleTracks.length > 0 && hlsRef.current.subtitleTrack < 0) {
+                        hlsRef.current.subtitleTrack = 0
+                      }
+                    }
+                    const hasTracks = cues.length > 0 || subtitles.length > 0 || (hlsRef.current?.subtitleTracks.length || 0) > 0
+                    showToast(
+                      !hasTracks
+                        ? 'Nguồn này dùng phụ đề cứng (hardsub) trong video'
+                        : next
+                          ? 'Phụ đề: Bật'
+                          : 'Phụ đề: Tắt'
+                    )
+                  }}
+                  className={`rounded-lg p-2 ${subEnabled ? 'text-[#F5C451]' : 'text-white/60'} hover:bg-white/10`}
                   title="Phụ đề"
                 >
                   <Subtitles size={19} />

@@ -318,6 +318,106 @@ export async function getMotphimDetail(slug: string): Promise<{ detail: MovieDet
   }
 }
 
+export async function searchCobephim(keyword: string): Promise<MovieItem[]> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = await fetchJson<any>(
+      `https://egluy2hhb21vaw5ndw9pbmhl.darkbytes.xyz/api/v1/movie/search?q=${encodeURIComponent(keyword)}`,
+      'https://cobephim.help/'
+    )
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (data?.result || []).map((it: any): MovieItem => ({
+      name: String(it.name || ''),
+      originName: String(it.origin_name || ''),
+      slug: String(it.slug || ''),
+      posterUrl: fixImg(it.poster_url || it.thumb_url),
+      thumbUrl: fixImg(it.thumb_url || it.poster_url),
+      year: Number(it.publish_year) || undefined,
+      quality: String(it.quality || 'HD'),
+      source: 'cobephim',
+    }))
+  } catch {
+    return []
+  }
+}
+
+export async function getCobephimDetail(slug: string): Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }> {
+  try {
+    const html = await fetchText(`https://cobephim.help/phim/${slug}/tap-latest`, 'https://cobephim.help/')
+    const title = decodeHtml(html.match(/<meta property="og:title" content="([^"]+)"/)?.[1] || slug)
+      .replace(/^Xem phim\s+/i, '')
+      .split(' - ')[0]
+    const desc = decodeHtml(html.match(/<meta property="og:description" content="([^"]+)"/)?.[1] || '')
+    const poster = html.match(/<meta property="og:image" content="([^"]+)"/)?.[1] || ''
+    const embed =
+      html.match(/id="embed-player"[^>]*src="([^"]+)"/)?.[1] ||
+      html.match(/https?:\/\/[^"'\s<>]+\/embed\/\d+[^"'\s<>]*/)?.[0] ||
+      ''
+    const servers: EpisodeServer[] = embed
+      ? [{ serverName: 'Cobephim #1', serverData: [{ name: 'Full', slug: 'tap-latest', linkEmbed: embed, linkM3u8: '' }] }]
+      : []
+    return {
+      detail: { name: title, slug, content: desc, posterUrl: poster, thumbUrl: poster, quality: 'HD', lang: 'Vietsub', categories: [], source: 'cobephim' },
+      servers,
+    }
+  } catch {
+    return { detail: null, servers: [] }
+  }
+}
+
+export async function searchMephim(keyword: string): Promise<MovieItem[]> {
+  try {
+    const html = await fetchText(`https://mephim.cc/tim-kiem?q=${encodeURIComponent(keyword)}`, 'https://mephim.cc/')
+    const seen = new Set<string>()
+    const out: MovieItem[] = []
+    const rx = /\/phim\/([a-z0-9-]{3,})/g
+    let m: RegExpExecArray | null
+    while ((m = rx.exec(html)) !== null && out.length < 15) {
+      const slug = m[1]
+      if (seen.has(slug)) continue
+      seen.add(slug)
+      const title = slug.split('-').map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(' ')
+      out.push({
+        name: title,
+        slug,
+        posterUrl: `https://cdn.phimsrv.com/${slug}/poster_300.webp`,
+        thumbUrl: `https://cdn.phimsrv.com/${slug}/thumb_original.webp`,
+        quality: 'HD',
+        source: 'mephim',
+      })
+    }
+    return out
+  } catch {
+    return []
+  }
+}
+
+export async function getMephimDetail(slug: string): Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }> {
+  try {
+    const html = await fetchText(`https://mephim.cc/phim/${slug}`, 'https://mephim.cc/')
+    const m3u8 = html.match(/https?:\/\/[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*/)?.[0] || ''
+    const servers: EpisodeServer[] = m3u8
+      ? [{ serverName: 'MePhim #1', serverData: [{ name: 'Full', slug: 'full', linkEmbed: '', linkM3u8: m3u8 }] }]
+      : []
+    return {
+      detail: {
+        name: slug,
+        slug,
+        content: '',
+        posterUrl: `https://cdn.phimsrv.com/${slug}/poster_300.webp`,
+        thumbUrl: `https://cdn.phimsrv.com/${slug}/thumb_original.webp`,
+        quality: 'HD',
+        lang: 'Vietsub',
+        categories: [],
+        source: 'mephim',
+      },
+      servers,
+    }
+  } catch {
+    return { detail: null, servers: [] }
+  }
+}
+
 // ── Stream Resolver (Direct .m3u8 + MotPhim watch page + Subtitles) ──────
 export async function resolveEpisodeStream(episode: EpisodeItem): Promise<ResolvedStream> {
   if (episode.linkM3u8) {
@@ -341,25 +441,30 @@ export async function resolveEpisodeStream(episode: EpisodeItem): Promise<Resolv
       return { m3u8Url: null, embedUrl: embed, referer: 'https://motphime.com/', subtitles: [] }
     }
   }
-  // VSMOV streamvsmov /video/<uuid> -> direct /stream/<uuid>/master.m3u8
+  // VSMOV streamvsmov /video/<uuid> -> direct /stream/<uuid>/master.m3u8 + subtitles
   const vsMatch = embed.match(/^(https?:\/\/[^/]+)\/video\/([a-f0-9-]{8,})/i)
   if (vsMatch) {
     const origin = vsMatch[1]
     const uuid = vsMatch[2]
     const m3u8Url = `${origin}/stream/${uuid}/master.m3u8`
-    let subtitles: SubtitleTrack[] = []
+    const subMap = new Map<string, SubtitleTrack>()
     try {
       const html = await fetchText(embed, `${origin}/`)
-      const vtts = Array.from(html.matchAll(/https?:\/\/[^"'\s<>\\]+\.vtt[^"'\s<>\\]*/g)).map((m) => m[0])
-      subtitles = Array.from(new Set(vtts)).map((u, idx) => ({
-        name: u.includes('vi') ? 'Tiếng Việt' : u.includes('en') ? 'English' : `Phụ đề #${idx + 1}`,
-        url: u,
-        code: u.includes('en') ? 'en' : 'vi',
-      }))
+      // Extract both absolute and relative .vtt / .srt subtitle URLs
+      const vtts = Array.from(html.matchAll(/(?:https?:\/\/[^"'\s<>\\]+|\/[^"'\s<>\\]+)\.(?:vtt|srt)(?:\?[^"'\s<>\\]*)?/gi)).map(
+        (m) => (m[0].startsWith('http') ? m[0] : `${origin}${m[0]}`)
+      )
+      vtts.forEach((u, idx) => {
+        const lower = u.toLowerCase()
+        const isEn = lower.includes('/en') || lower.includes('_en') || lower.includes('eng')
+        const isVi = lower.includes('/vi') || lower.includes('_vi') || lower.includes('vie')
+        const name = isVi ? 'Tiếng Việt' : isEn ? 'English' : `Phụ đề #${idx + 1}`
+        if (!subMap.has(u)) subMap.set(u, { name, url: u, code: isEn ? 'en' : 'vi' })
+      })
     } catch {
-      // ignore subtitle fetch error
+      // ignore
     }
-    return { m3u8Url, embedUrl: embed, referer: `${origin}/`, subtitles }
+    return { m3u8Url, embedUrl: embed, referer: `${origin}/`, subtitles: Array.from(subMap.values()) }
   }
   // Try extracting .m3u8 from embed HTML (e.g. VSMOV player page)
   if (embed) {

@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Heart, Play } from 'lucide-react'
 import {
+  getCobephimDetail,
+  getMephimDetail,
   getMotphimDetail,
   getPhimApiDetail,
   getVsmovDetail,
+  searchCobephim,
+  searchMephim,
   searchMotphim,
   searchPhimApi,
   searchVsmov,
@@ -23,6 +27,8 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
   const [vsmovServers, setVsmovServers] = useState<EpisodeServer[]>([])
   const [phimapiServers, setPhimapiServers] = useState<EpisodeServer[]>([])
   const [motphimServers, setMotphimServers] = useState<EpisodeServer[]>([])
+  const [cobephimServers, setCobephimServers] = useState<EpisodeServer[]>([])
+  const [mephimServers, setMephimServers] = useState<EpisodeServer[]>([])
   const [selectedServer, setSelectedServer] = useState(0)
   const [loading, setLoading] = useState(true)
   const [fav, setFav] = useState(() => isFavorite(movie.slug))
@@ -35,6 +41,8 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
     setVsmovServers([])
     setPhimapiServers([])
     setMotphimServers([])
+    setCobephimServers([])
+    setMephimServers([])
     setSelectedServer(0)
 
     ;(async () => {
@@ -100,6 +108,23 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
           })
         )
       }
+      tasks.push(
+        searchCobephim(key).then(async (list) => {
+          if (list[0]) {
+            const r = await getCobephimDetail(list[0].slug)
+            if (!cancelled && r.servers.length > 0) setCobephimServers(r.servers)
+          }
+        })
+      )
+      const originKey = (primaryDetail?.originName || '').split('(')[0].trim()
+      tasks.push(
+        searchMephim(originKey || key).then(async (list) => {
+          if (list[0]) {
+            const r = await getMephimDetail(list[0].slug)
+            if (!cancelled && r.servers.length > 0) setMephimServers(r.servers)
+          }
+        })
+      )
       await Promise.allSettled(tasks)
     })()
 
@@ -113,7 +138,11 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
       ? phimapiServers
       : activeSource === 'motphim'
         ? motphimServers
-        : vsmovServers
+        : activeSource === 'cobephim'
+          ? cobephimServers
+          : activeSource === 'mephim'
+            ? mephimServers
+            : vsmovServers
 
   const currentEps = servers[selectedServer]?.serverData || []
 
@@ -238,6 +267,36 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
                   }`}
                 >
                   MotPhim ({motphimServers.length})
+                </button>
+              )}
+              {cobephimServers.length > 0 && (
+                <button
+                  onClick={() => {
+                    setActiveSource('cobephim')
+                    setSelectedServer(0)
+                  }}
+                  className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                    activeSource === 'cobephim'
+                      ? 'bg-[#F5C451] text-[#0A0A14]'
+                      : 'bg-white/10 text-white hover:bg-white/20'
+                  }`}
+                >
+                  Cobephim ({cobephimServers.length})
+                </button>
+              )}
+              {mephimServers.length > 0 && (
+                <button
+                  onClick={() => {
+                    setActiveSource('mephim')
+                    setSelectedServer(0)
+                  }}
+                  className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                    activeSource === 'mephim'
+                      ? 'bg-[#F5C451] text-[#0A0A14]'
+                      : 'bg-white/10 text-white hover:bg-white/20'
+                  }`}
+                >
+                  MePhim ({mephimServers.length})
                 </button>
               )}
             </div>

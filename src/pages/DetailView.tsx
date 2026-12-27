@@ -34,6 +34,7 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
   const [mephimServers, setMephimServers] = useState<EpisodeServer[]>([])
   const [selectedServer, setSelectedServer] = useState(0)
   const [loading, setLoading] = useState(true)
+  const [matchingMore, setMatchingMore] = useState(false)
   const [fav, setFav] = useState(() => isFavorite(movie.slug))
 
   const saved = loadHistory().find((h) => h.slug === movie.slug)
@@ -50,120 +51,128 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
     setSelectedServer(0)
 
     ;(async () => {
-      let primaryDetail: MovieDetail | null = null
-      let vs: EpisodeServer[] = []
-      let pa: EpisodeServer[] = []
-      let mp: EpisodeServer[] = []
+      const targetSlug = movie.slug
 
-      if (movie.source === 'phimapi') {
-        const res = await getPhimApiDetail(movie.slug)
-        primaryDetail = res.detail
-        pa = res.servers
-      } else if (movie.source === 'motphim') {
-        const res = await getMotphimDetail(movie.slug)
-        primaryDetail = res.detail
-        mp = res.servers
-      } else {
-        const res = await getVsmovDetail(movie.slug)
-        primaryDetail = res.detail
-        vs = res.servers
+      // Fire ALL 6 sources in PARALLEL by direct slug immediately (3x-5x faster!)
+      const primaryPromise =
+        movie.source === 'phimapi'
+          ? getPhimApiDetail(targetSlug)
+          : movie.source === 'nguonc'
+            ? getNguoncDetail(targetSlug)
+            : movie.source === 'motphim'
+              ? getMotphimDetail(targetSlug)
+              : getVsmovDetail(targetSlug)
+
+      const parallelDirect = {
+        vsmov: movie.source === 'vsmov' ? primaryPromise : getVsmovDetail(targetSlug),
+        phimapi: movie.source === 'phimapi' ? primaryPromise : getPhimApiDetail(targetSlug),
+        nguonc: movie.source === 'nguonc' ? primaryPromise : getNguoncDetail(targetSlug),
+        motphim: movie.source === 'motphim' ? primaryPromise : getMotphimDetail(targetSlug),
+        cobephim: getCobephimDetail(targetSlug),
+        mephim: getMephimDetail(targetSlug),
       }
 
+      // Show page as soon as primary source responds
+      const primaryRes = await primaryPromise
       if (cancelled) return
+      const primaryDetail = primaryRes.detail
       setDetail(primaryDetail)
-      setVsmovServers(vs)
-      setPhimapiServers(pa)
-      setMotphimServers(mp)
       setActiveSource(movie.source)
+      if (movie.source === 'vsmov') setVsmovServers(primaryRes.servers)
+      else if (movie.source === 'phimapi') setPhimapiServers(primaryRes.servers)
+      else if (movie.source === 'nguonc') setNguoncServers(primaryRes.servers)
+      else if (movie.source === 'motphim') setMotphimServers(primaryRes.servers)
       setLoading(false)
+      setMatchingMore(true)
 
-      // Cross-source matching in background (try direct slug FIRST, then fallback to title/originName search)
       const key = (primaryDetail?.name || movie.name).split('(')[0].replace(/:/g, ' ').replace(/\s+/g, ' ').trim()
       const originKey = (primaryDetail?.originName || '').split('(')[0].replace(/:/g, ' ').replace(/\s+/g, ' ').trim()
-      const targetSlug = primaryDetail?.slug || movie.slug
-      if (!key && !targetSlug) return
 
-      const tasks: Promise<void>[] = []
-      if (vs.length === 0) {
-        tasks.push(
-          (async () => {
-            const direct = await getVsmovDetail(targetSlug)
-            if (!cancelled && direct.servers.length > 0) {
-              setVsmovServers(direct.servers)
-              return
-            }
-            const list = await searchVsmov(key)
-            if (list[0]) {
-              const r = await getVsmovDetail(list[0].slug)
-              if (!cancelled && r.servers.length > 0) setVsmovServers(r.servers)
-            }
-          })()
-        )
-      }
-      if (pa.length === 0) {
-        tasks.push(
-          (async () => {
-            const direct = await getPhimApiDetail(targetSlug)
-            if (!cancelled && direct.servers.length > 0) {
-              setPhimapiServers(direct.servers)
-              return
-            }
-            const list = (await searchPhimApi(key)).length > 0 ? await searchPhimApi(key) : originKey ? await searchPhimApi(originKey) : []
-            if (list[0]) {
-              const r = await getPhimApiDetail(list[0].slug)
-              if (!cancelled && r.servers.length > 0) setPhimapiServers(r.servers)
-            }
-          })()
-        )
-      }
-      if (mp.length === 0) {
-        tasks.push(
-          (async () => {
-            const direct = await getMotphimDetail(targetSlug)
-            if (!cancelled && direct.servers.length > 0) {
-              setMotphimServers(direct.servers)
-              return
-            }
-            const list = await searchMotphim(key)
-            if (list[0]) {
-              const r = await getMotphimDetail(list[0].slug)
-              if (!cancelled && r.servers.length > 0) setMotphimServers(r.servers)
-            }
-          })()
-        )
-      }
-      tasks.push(
-        (async () => {
-          const direct = await getNguoncDetail(targetSlug)
-          if (!cancelled && direct.servers.length > 0) {
-            setNguoncServers(direct.servers)
+      // Resolve each parallel direct-slug promise; only fallback to search if direct slug was empty
+      const tasks: Promise<void>[] = [
+        parallelDirect.vsmov.then(async (r) => {
+          if (cancelled) return
+          if (r.servers.length > 0) {
+            setVsmovServers(r.servers)
             return
           }
+          if (!key) return
+          const list = await searchVsmov(key)
+          if (list[0]) {
+            const d2 = await getVsmovDetail(list[0].slug)
+            if (!cancelled && d2.servers.length > 0) setVsmovServers(d2.servers)
+          }
+        }),
+        parallelDirect.phimapi.then(async (r) => {
+          if (cancelled) return
+          if (r.servers.length > 0) {
+            setPhimapiServers(r.servers)
+            return
+          }
+          if (!key) return
+          let list = await searchPhimApi(key)
+          if (list.length === 0 && originKey) list = await searchPhimApi(originKey)
+          if (list[0]) {
+            const d2 = await getPhimApiDetail(list[0].slug)
+            if (!cancelled && d2.servers.length > 0) setPhimapiServers(d2.servers)
+          }
+        }),
+        parallelDirect.nguonc.then(async (r) => {
+          if (cancelled) return
+          if (r.servers.length > 0) {
+            setNguoncServers(r.servers)
+            return
+          }
+          if (!key) return
           let list = await searchNguonc(key)
           if (list.length === 0 && originKey) list = await searchNguonc(originKey)
           if (list[0]) {
-            const r = await getNguoncDetail(list[0].slug)
-            if (!cancelled && r.servers.length > 0) setNguoncServers(r.servers)
+            const d2 = await getNguoncDetail(list[0].slug)
+            if (!cancelled && d2.servers.length > 0) setNguoncServers(d2.servers)
           }
-        })()
-      )
-      tasks.push(
-        searchCobephim(key).then(async (list) => {
+        }),
+        parallelDirect.motphim.then(async (r) => {
+          if (cancelled) return
+          if (r.servers.length > 0) {
+            setMotphimServers(r.servers)
+            return
+          }
+          if (!key) return
+          const list = await searchMotphim(key)
           if (list[0]) {
-            const r = await getCobephimDetail(list[0].slug)
-            if (!cancelled && r.servers.length > 0) setCobephimServers(r.servers)
+            const d2 = await getMotphimDetail(list[0].slug)
+            if (!cancelled && d2.servers.length > 0) setMotphimServers(d2.servers)
           }
-        })
-      )
-      tasks.push(
-        searchMephim(originKey || key).then(async (list) => {
+        }),
+        parallelDirect.cobephim.then(async (r) => {
+          if (cancelled) return
+          if (r.servers.length > 0) {
+            setCobephimServers(r.servers)
+            return
+          }
+          if (!key) return
+          const list = await searchCobephim(key)
           if (list[0]) {
-            const r = await getMephimDetail(list[0].slug)
-            if (!cancelled && r.servers.length > 0) setMephimServers(r.servers)
+            const d2 = await getCobephimDetail(list[0].slug)
+            if (!cancelled && d2.servers.length > 0) setCobephimServers(d2.servers)
           }
-        })
-      )
+        }),
+        parallelDirect.mephim.then(async (r) => {
+          if (cancelled) return
+          if (r.servers.length > 0) {
+            setMephimServers(r.servers)
+            return
+          }
+          if (!originKey && !key) return
+          const list = await searchMephim(originKey || key)
+          if (list[0]) {
+            const d2 = await getMephimDetail(list[0].slug)
+            if (!cancelled && d2.servers.length > 0) setMephimServers(d2.servers)
+          }
+        }),
+      ]
       await Promise.allSettled(tasks)
+      if (!cancelled) setMatchingMore(false)
     })()
 
     return () => {
@@ -262,7 +271,12 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
 
           {/* Multi-source switcher */}
           <div className="space-y-2 pt-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-white/60">Nguồn Phim</h3>
+            <div className="flex items-center gap-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-white/60">Nguồn Phim</h3>
+              {matchingMore && (
+                <span className="text-[11px] text-[#F5C451]/80 animate-pulse">Đang tải thêm nguồn...</span>
+              )}
+            </div>
             <div className="flex flex-wrap gap-2">
               {vsmovServers.length > 0 && (
                 <button

@@ -101,6 +101,9 @@ export function App() {
     setPlayerState(null)
     setSelectedMovie(null)
     setTab(nextTab)
+    if (nextTab !== 'search') {
+      setQuery('')
+    }
     const map: Record<Tab, string> = {
       home: '/',
       browse: '/kham-pha',
@@ -754,7 +757,7 @@ export function App() {
           </div>
         ) : tab === 'search' ? (
           <div className="mx-auto max-w-6xl space-y-5 px-4 pt-4">
-            <div className="relative">
+            <div className="relative md:hidden">
               <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/40" />
               <input
                 value={query}

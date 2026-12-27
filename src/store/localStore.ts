@@ -8,6 +8,7 @@ const KEY_AUTONEXT = 'lumiplay_autonext_'
 export const DEFAULT_SOURCES: ApiSourceConfig[] = [
   { id: 'vsmov', name: 'VSMOV (Chính)', url: 'https://vsmov.com/', type: 'vsmov', enabled: true },
   { id: 'phimapi', name: 'CineStream (KKPhim)', url: 'https://phimapi.com/', type: 'phimapi', enabled: true },
+  { id: 'nguonc', name: 'NguonC', url: 'https://phim.nguonc.com/', type: 'nguonc', enabled: true },
   { id: 'motphim', name: 'MotPhim', url: 'https://motphime.com/', type: 'motphim', enabled: true },
   { id: 'cobephim', name: 'Cobephim', url: 'https://cobephim.help/', type: 'cobephim', enabled: true },
   { id: 'mephim', name: 'MePhim', url: 'https://mephim.cc/', type: 'mephim', enabled: true },

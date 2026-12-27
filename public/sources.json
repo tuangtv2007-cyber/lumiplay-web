@@ -19,6 +19,14 @@
       "mirrors": ["https://phimapi.com/"]
     },
     {
+      "id": "nguonc_default",
+      "webId": "nguonc",
+      "name": "NguonC",
+      "type": "nguonc",
+      "url": "https://phim.nguonc.com/",
+      "mirrors": ["https://phim.nguonc.com/"]
+    },
+    {
       "id": "motphim_default",
       "webId": "motphim",
       "name": "MotPhim",

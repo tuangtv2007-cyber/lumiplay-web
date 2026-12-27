@@ -297,6 +297,84 @@ export async function getPhimApiDetail(slug: string): Promise<{ detail: MovieDet
   }
 }
 
+// ── 2b. NguonC (phim.nguonc.com) ─────────────────────────────────────────
+export async function getNguoncLatest(page = 1): Promise<MovieItem[]> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = await fetchJson<any>(`https://phim.nguonc.com/api/films/phim-moi-cap-nhat?page=${page}`)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (data?.items || []).map((it: any): MovieItem => ({
+      name: String(it.name || ''),
+      originName: String(it.original_name || ''),
+      slug: String(it.slug || ''),
+      posterUrl: fixImg(it.poster_url || it.thumb_url),
+      thumbUrl: fixImg(it.thumb_url || it.poster_url),
+      quality: String(it.quality || 'HD'),
+      episodeCurrent: String(it.current_episode || ''),
+      source: 'nguonc',
+    }))
+  } catch {
+    return []
+  }
+}
+
+export async function searchNguonc(keyword: string): Promise<MovieItem[]> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = await fetchJson<any>(`https://phim.nguonc.com/api/films/search?keyword=${encodeURIComponent(keyword)}`)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (data?.items || []).map((it: any): MovieItem => ({
+      name: String(it.name || ''),
+      originName: String(it.original_name || ''),
+      slug: String(it.slug || ''),
+      posterUrl: fixImg(it.poster_url || it.thumb_url),
+      thumbUrl: fixImg(it.thumb_url || it.poster_url),
+      quality: String(it.quality || 'HD'),
+      episodeCurrent: String(it.current_episode || ''),
+      source: 'nguonc',
+    }))
+  } catch {
+    return []
+  }
+}
+
+export async function getNguoncDetail(slug: string): Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = await fetchJson<any>(`https://phim.nguonc.com/api/film/${slug}`)
+    const m = data?.movie
+    if (!m) return { detail: null, servers: [] }
+    const detail: MovieDetail = {
+      name: String(m.name || slug),
+      originName: String(m.original_name || ''),
+      slug: String(m.slug || slug),
+      content: String(m.description || '').replace(/<[^>]+>/g, ''),
+      posterUrl: fixImg(m.poster_url || m.thumb_url),
+      thumbUrl: fixImg(m.thumb_url || m.poster_url),
+      quality: String(m.quality || 'HD'),
+      lang: String(m.language || 'Vietsub'),
+      time: String(m.time || ''),
+      episodeCurrent: String(m.current_episode || ''),
+      categories: [],
+      source: 'nguonc',
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const servers: EpisodeServer[] = (m.episodes || []).map((sv: any) => ({
+      serverName: String(sv.server_name || 'NguonC'),
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      serverData: (sv.items || []).map((ep: any): EpisodeItem => ({
+        name: String(ep.name || 'Full'),
+        slug: String(ep.slug || 'full'),
+        linkEmbed: String(ep.embed || ''),
+        linkM3u8: String(ep.m3u8 || ''),
+      })),
+    }))
+    return { detail, servers }
+  } catch {
+    return { detail: null, servers: [] }
+  }
+}
+
 // ── 3. MotPhim (motphime.com) ────────────────────────────────────────────
 function parseMotphimCards(html: string, limit = 16): MovieItem[] {
   const seen = new Set<string>()

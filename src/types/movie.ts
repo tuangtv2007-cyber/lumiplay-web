@@ -8,7 +8,7 @@ export interface MovieItem {
   quality?: string
   lang?: string
   episodeCurrent?: string
-  source: 'vsmov' | 'phimapi' | 'motphim' | 'cobephim' | 'mephim'
+  source: 'vsmov' | 'phimapi' | 'nguonc' | 'motphim' | 'cobephim' | 'mephim'
 }
 
 export interface EpisodeItem {

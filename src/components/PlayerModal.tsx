@@ -471,7 +471,18 @@ export function PlayerModal({
             <div className="min-w-0">
               <h2 className="truncate text-sm font-bold text-white sm:text-base">{movie.name}</h2>
               <p className="text-xs text-[#F5C451]">
-                Tập {currentEp?.name} • {servers[serverIdx]?.serverName}
+                Tập {currentEp?.name} • {servers[serverIdx]?.serverName} •{' '}
+                {movie.source === 'vsmov'
+                  ? 'VSMOV'
+                  : movie.source === 'phimapi'
+                    ? 'CineStream'
+                    : movie.source === 'nguonc'
+                      ? 'NguonC'
+                      : movie.source === 'motphim'
+                        ? 'MotPhim'
+                        : movie.source === 'cobephim'
+                          ? 'Cobephim'
+                          : 'MePhim'}
               </p>
             </div>
           </div>

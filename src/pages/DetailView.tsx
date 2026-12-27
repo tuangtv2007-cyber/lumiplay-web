@@ -4,11 +4,13 @@ import {
   getCobephimDetail,
   getMephimDetail,
   getMotphimDetail,
+  getNguoncDetail,
   getPhimApiDetail,
   getVsmovDetail,
   searchCobephim,
   searchMephim,
   searchMotphim,
+  searchNguonc,
   searchPhimApi,
   searchVsmov,
 } from '../api/movieSources'
@@ -26,6 +28,7 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
   const [activeSource, setActiveSource] = useState<MovieItem['source']>(movie.source)
   const [vsmovServers, setVsmovServers] = useState<EpisodeServer[]>([])
   const [phimapiServers, setPhimapiServers] = useState<EpisodeServer[]>([])
+  const [nguoncServers, setNguoncServers] = useState<EpisodeServer[]>([])
   const [motphimServers, setMotphimServers] = useState<EpisodeServer[]>([])
   const [cobephimServers, setCobephimServers] = useState<EpisodeServer[]>([])
   const [mephimServers, setMephimServers] = useState<EpisodeServer[]>([])
@@ -40,6 +43,7 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
     setLoading(true)
     setVsmovServers([])
     setPhimapiServers([])
+    setNguoncServers([])
     setMotphimServers([])
     setCobephimServers([])
     setMephimServers([])
@@ -109,6 +113,14 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
         )
       }
       tasks.push(
+        searchNguonc(key).then(async (list) => {
+          if (list[0]) {
+            const r = await getNguoncDetail(list[0].slug)
+            if (!cancelled && r.servers.length > 0) setNguoncServers(r.servers)
+          }
+        })
+      )
+      tasks.push(
         searchCobephim(key).then(async (list) => {
           if (list[0]) {
             const r = await getCobephimDetail(list[0].slug)
@@ -136,13 +148,15 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
   const servers =
     activeSource === 'phimapi'
       ? phimapiServers
-      : activeSource === 'motphim'
-        ? motphimServers
-        : activeSource === 'cobephim'
-          ? cobephimServers
-          : activeSource === 'mephim'
-            ? mephimServers
-            : vsmovServers
+      : activeSource === 'nguonc'
+        ? nguoncServers
+        : activeSource === 'motphim'
+          ? motphimServers
+          : activeSource === 'cobephim'
+            ? cobephimServers
+            : activeSource === 'mephim'
+              ? mephimServers
+              : vsmovServers
 
   const currentEps = servers[selectedServer]?.serverData || []
 
@@ -198,7 +212,7 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
               disabled={currentEps.length === 0}
               onClick={() => {
                 const epIdx = saved ? Math.max(0, currentEps.findIndex((e) => e.slug === saved.episodeSlug)) : 0
-                onPlay(d, servers, selectedServer, epIdx, saved?.positionSec || 0)
+                onPlay({ ...d, source: activeSource }, servers, selectedServer, epIdx, saved?.positionSec || 0)
               }}
               className="inline-flex items-center gap-2 rounded-xl bg-[#F5C451] px-6 py-3 text-sm font-bold text-[#0A0A14] shadow-lg transition hover:brightness-110 disabled:opacity-40"
             >
@@ -252,6 +266,21 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
                   }`}
                 >
                   CineStream ({phimapiServers.length})
+                </button>
+              )}
+              {nguoncServers.length > 0 && (
+                <button
+                  onClick={() => {
+                    setActiveSource('nguonc')
+                    setSelectedServer(0)
+                  }}
+                  className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                    activeSource === 'nguonc'
+                      ? 'bg-[#F5C451] text-[#0A0A14]'
+                      : 'bg-white/10 text-white hover:bg-white/20'
+                  }`}
+                >
+                  NguonC ({nguoncServers.length})
                 </button>
               )}
               {motphimServers.length > 0 && (
@@ -334,7 +363,7 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
                 {currentEps.map((ep, idx) => (
                   <button
                     key={ep.slug + idx}
-                    onClick={() => onPlay(d, servers, selectedServer, idx, 0)}
+                    onClick={() => onPlay({ ...d, source: activeSource }, servers, selectedServer, idx, 0)}
                     className="rounded-xl bg-[#141724] py-2 text-xs font-semibold text-white ring-1 ring-white/10 transition hover:bg-[#F5C451] hover:text-[#0A0A14]"
                   >
                     {ep.name}

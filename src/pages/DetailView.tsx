@@ -23,7 +23,7 @@ interface Props {
   onPlay: (detail: MovieDetail, servers: EpisodeServer[], serverIdx: number, epIdx: number, posSec: number) => void
 }
 
-interface CachedSources {
+export interface CachedSources {
   vsmov: EpisodeServer[]
   phimapi: EpisodeServer[]
   nguonc: EpisodeServer[]
@@ -33,6 +33,10 @@ interface CachedSources {
 }
 
 const sourceCache = new Map<string, CachedSources>()
+
+export function getCachedMovieSources(slug: string): CachedSources | undefined {
+  return sourceCache.get(slug)
+}
 
 function normStr(s: string): string {
   return s
@@ -179,13 +183,16 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
         }
       }
 
+      const syncCache = () => sourceCache.set(movie.slug, { ...acc })
+      syncCache()
+
       const tasks: Promise<void>[] = [
-        resolveWithFallback(parallelDirect.vsmov, getVsmovDetail, searchVsmov, (s) => { acc.vsmov = s; setVsmovServers(s) }),
-        resolveWithFallback(parallelDirect.phimapi, getPhimApiDetail, searchPhimApi, (s) => { acc.phimapi = s; setPhimapiServers(s) }),
-        resolveWithFallback(parallelDirect.nguonc, getNguoncDetail, searchNguonc, (s) => { acc.nguonc = s; setNguoncServers(s) }),
-        resolveWithFallback(parallelDirect.motphim, getMotphimDetail, searchMotphim, (s) => { acc.motphim = s; setMotphimServers(s) }),
-        resolveWithFallback(parallelDirect.cobephim, getCobephimDetail, searchCobephim, (s) => { acc.cobephim = s; setCobephimServers(s) }),
-        resolveWithFallback(parallelDirect.mephim, getMephimDetail, searchMephim, (s) => { acc.mephim = s; setMephimServers(s) }),
+        resolveWithFallback(parallelDirect.vsmov, getVsmovDetail, searchVsmov, (s) => { acc.vsmov = s; setVsmovServers(s); syncCache() }),
+        resolveWithFallback(parallelDirect.phimapi, getPhimApiDetail, searchPhimApi, (s) => { acc.phimapi = s; setPhimapiServers(s); syncCache() }),
+        resolveWithFallback(parallelDirect.nguonc, getNguoncDetail, searchNguonc, (s) => { acc.nguonc = s; setNguoncServers(s); syncCache() }),
+        resolveWithFallback(parallelDirect.motphim, getMotphimDetail, searchMotphim, (s) => { acc.motphim = s; setMotphimServers(s); syncCache() }),
+        resolveWithFallback(parallelDirect.cobephim, getCobephimDetail, searchCobephim, (s) => { acc.cobephim = s; setCobephimServers(s); syncCache() }),
+        resolveWithFallback(parallelDirect.mephim, getMephimDetail, searchMephim, (s) => { acc.mephim = s; setMephimServers(s); syncCache() }),
       ]
       await Promise.allSettled(tasks)
       if (!cancelled) {

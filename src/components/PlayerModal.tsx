@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { proxyUrl, resolveEpisodeStream } from '../api/movieSources'
 import { isAutoNextEnabled, saveWatchProgress, setAutoNextEnabled } from '../store/localStore'
+import { getCachedMovieSources } from '../pages/DetailView'
 import type { EpisodeServer, MovieDetail, SubtitleTrack } from '../types/movie'
 
 interface Cue {
@@ -116,8 +117,12 @@ export function PlayerModal({
   const hlsRef = useRef<Hls | null>(null)
   const lastSavedSecRef = useRef<number>(-1)
   const hideTimerRef = useRef<number | null>(null)
-  const [serverIdx] = useState(initialServerIndex)
+  const [activeSource, setActiveSource] = useState(movie.source)
+  const [activeServers, setActiveServers] = useState<EpisodeServer[]>(servers)
+  const [serverIdx, setServerIdx] = useState(initialServerIndex)
   const [epIdx, setEpIdx] = useState(initialEpisodeIndex)
+  const resumeAtSecRef = useRef<number>(initialPositionSec)
+  const [volume, setVolume] = useState(1)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [fallbackEmbed, setFallbackEmbed] = useState<string | null>(null)
@@ -142,8 +147,35 @@ export function PlayerModal({
   const [autoNext, setAutoNext] = useState(() => isAutoNextEnabled(movie.slug))
   const [nextCountdown, setNextCountdown] = useState<number | null>(null)
 
-  const episodes = servers[serverIdx]?.serverData || []
+  const episodes = activeServers[serverIdx]?.serverData || []
   const currentEp = episodes[epIdx]
+  const cachedSources = getCachedMovieSources(movie.slug)
+  const sourceList: { id: MovieDetail['source']; label: string; svs: EpisodeServer[] }[] = (
+    [
+      { id: 'vsmov' as const, label: 'N1', svs: activeSource === 'vsmov' ? activeServers : cachedSources?.vsmov || [] },
+      { id: 'phimapi' as const, label: 'N2', svs: activeSource === 'phimapi' ? activeServers : cachedSources?.phimapi || [] },
+      { id: 'nguonc' as const, label: 'N3', svs: activeSource === 'nguonc' ? activeServers : cachedSources?.nguonc || [] },
+      { id: 'motphim' as const, label: 'N4', svs: activeSource === 'motphim' ? activeServers : cachedSources?.motphim || [] },
+      { id: 'cobephim' as const, label: 'N5', svs: activeSource === 'cobephim' ? activeServers : cachedSources?.cobephim || [] },
+      { id: 'mephim' as const, label: 'N6', svs: activeSource === 'mephim' ? activeServers : cachedSources?.mephim || [] },
+    ]
+  ).filter((s) => s.svs.length > 0)
+
+  const handleQuickSwitchSource = (srcId: MovieDetail['source'], svs: EpisodeServer[]) => {
+    if (srcId === activeSource || svs.length === 0) return
+    const curSec = videoRef.current?.currentTime || currentTime || 0
+    resumeAtSecRef.current = curSec
+    const targetEps = svs[0]?.serverData || []
+    const nextEp = Math.min(epIdx, Math.max(0, targetEps.length - 1))
+    setActiveSource(srcId)
+    setActiveServers(svs)
+    setServerIdx(0)
+    setEpIdx(nextEp)
+    const label =
+      srcId === 'vsmov' ? 'N1' : srcId === 'phimapi' ? 'N2' : srcId === 'nguonc' ? 'N3' : srcId === 'motphim' ? 'N4' : srcId === 'cobephim' ? 'N5' : 'N6'
+    setHudToast(`Đã chuyển sang nguồn ${label}`)
+    window.setTimeout(() => setHudToast(null), 1800)
+  }
 
   // Load stream
   useEffect(() => {
@@ -188,23 +220,27 @@ export function PlayerModal({
         if (Hls.isSupported()) {
           hls = new Hls({
             loader: PngStrippingLoader as unknown as typeof Hls.DefaultConfig.loader,
-            maxBufferLength: 20,
-            maxMaxBufferLength: 45,
-            backBufferLength: 20,
+            maxBufferLength: 60,
+            maxMaxBufferLength: 120,
+            backBufferLength: 30,
             maxBufferHole: 0.5,
             lowLatencyMode: false,
             enableWorker: true,
             startFragPrefetch: true,
-            fragLoadingMaxRetry: 4,
-            levelLoadingMaxRetry: 3,
+            fragLoadingMaxRetry: 6,
+            levelLoadingMaxRetry: 4,
           })
           hlsRef.current = hls
           hls.loadSource(streamUrl)
           hls.attachMedia(video)
           hls.on(Hls.Events.MANIFEST_PARSED, () => {
-            if (initialPositionSec > 5 && epIdx === initialEpisodeIndex) {
-              video.currentTime = initialPositionSec
+            const targetSec = resumeAtSecRef.current
+            if (targetSec > 3) {
+              video.currentTime = targetSec
+              resumeAtSecRef.current = 0
             }
+            video.volume = volume
+            video.muted = muted
             video.play().catch(() => {})
             setLoading(false)
           })
@@ -461,30 +497,50 @@ export function PlayerModal({
       {showControls && !error && !fallbackEmbed && (
         <div className="pointer-events-none absolute inset-0 flex flex-col justify-between bg-gradient-to-b from-black/75 via-transparent to-black/85 p-4">
           {/* Top Bar */}
-          <div className="pointer-events-auto flex items-center gap-3">
-            <button
-              onClick={onClose}
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white hover:bg-[#F5C451] hover:text-[#0A0A14]"
-            >
-              <ArrowLeft size={20} />
-            </button>
-            <div className="min-w-0">
-              <h2 className="truncate text-sm font-bold text-white sm:text-base">{movie.name}</h2>
-              <p className="text-xs text-[#F5C451]">
-                Tập {currentEp?.name} • {servers[serverIdx]?.serverName} •{' '}
-                {movie.source === 'vsmov'
-                  ? 'N1'
-                  : movie.source === 'phimapi'
-                    ? 'N2'
-                    : movie.source === 'nguonc'
-                      ? 'N3'
-                      : movie.source === 'motphim'
-                        ? 'N4'
-                        : movie.source === 'cobephim'
-                          ? 'N5'
-                          : 'N6'}
-              </p>
+          <div className="pointer-events-auto flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <button
+                onClick={onClose}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-black/50 text-white hover:bg-[#F5C451] hover:text-[#0A0A14]"
+              >
+                <ArrowLeft size={20} />
+              </button>
+              <div className="min-w-0">
+                <h2 className="truncate text-sm font-bold text-white sm:text-base">{movie.name}</h2>
+                <p className="text-xs text-[#F5C451]">
+                  Tập {currentEp?.name} • {activeServers[serverIdx]?.serverName} •{' '}
+                  {activeSource === 'vsmov'
+                    ? 'N1'
+                    : activeSource === 'phimapi'
+                      ? 'N2'
+                      : activeSource === 'nguonc'
+                        ? 'N3'
+                        : activeSource === 'motphim'
+                          ? 'N4'
+                          : activeSource === 'cobephim'
+                            ? 'N5'
+                            : 'N6'}
+                </p>
+              </div>
             </div>
+            {sourceList.length > 1 && (
+              <div className="flex shrink-0 items-center gap-1 rounded-full bg-black/60 p-1 backdrop-blur-md ring-1 ring-white/15">
+                <span className="hidden px-2 text-[11px] font-medium text-white/60 sm:inline">Đổi nguồn:</span>
+                {sourceList.map((s) => (
+                  <button
+                    key={s.id}
+                    onClick={() => handleQuickSwitchSource(s.id, s.svs)}
+                    className={`rounded-full px-2.5 py-1 text-xs font-bold transition ${
+                      activeSource === s.id
+                        ? 'bg-[#F5C451] text-[#0A0A14]'
+                        : 'text-white/80 hover:bg-white/15 hover:text-white'
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Center Transport */}
@@ -544,16 +600,40 @@ export function PlayerModal({
             </div>
 
             <div className="flex items-center justify-between">
-              <button
-                onClick={() => {
-                  if (!videoRef.current) return
-                  videoRef.current.muted = !muted
-                  setMuted(!muted)
-                }}
-                className="rounded-lg p-2 text-white hover:bg-white/10"
-              >
-                {muted ? <VolumeX size={19} /> : <Volume2 size={19} />}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    if (!videoRef.current) return
+                    const nextMuted = !muted
+                    videoRef.current.muted = nextMuted
+                    setMuted(nextMuted)
+                  }}
+                  className="rounded-lg p-2 text-white hover:bg-white/10"
+                  title={muted ? 'Bật tiếng' : 'Tắt tiếng'}
+                >
+                  {muted || volume === 0 ? <VolumeX size={19} /> : <Volume2 size={19} />}
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={muted ? 0 : volume}
+                  onChange={(e) => {
+                    const v = Number(e.target.value)
+                    setVolume(v)
+                    const isM = v === 0
+                    setMuted(isM)
+                    if (videoRef.current) {
+                      videoRef.current.volume = v
+                      videoRef.current.muted = isM
+                    }
+                  }}
+                  aria-label="Âm lượng"
+                  className="h-1.5 w-20 cursor-pointer accent-[#F5C451] sm:w-28"
+                />
+                <span className="w-8 text-[11px] font-medium text-white/75">{Math.round((muted ? 0 : volume) * 100)}%</span>
+              </div>
 
               <div className="flex items-center gap-1.5">
                 {episodes.length > 1 && (

@@ -35,8 +35,41 @@ const BROWSE_TABS = [
 ]
 
 export function App() {
-  const [tab, setTab] = useState<Tab>('home')
-  const [selectedMovie, setSelectedMovie] = useState<MovieItem | null>(null)
+  // URL-synced route state
+  const parseRoute = () => {
+    const path = window.location.pathname.replace(/\/+$/, '') || '/'
+    const params = new URLSearchParams(window.location.search)
+    if (path.startsWith('/phim/')) {
+      const slug = decodeURIComponent(path.slice('/phim/'.length))
+      const src = (params.get('src') as MovieItem['source']) || 'vsmov'
+      return { tab: 'home' as Tab, movieSlug: slug, movieSource: src, watchTap: null as string | null }
+    }
+    if (path.startsWith('/xem-phim/')) {
+      const slug = decodeURIComponent(path.slice('/xem-phim/'.length))
+      const src = (params.get('src') as MovieItem['source']) || 'vsmov'
+      const tap = params.get('tap') || '1'
+      return { tab: 'home' as Tab, movieSlug: slug, movieSource: src, watchTap: tap }
+    }
+    if (path === '/kham-pha') return { tab: 'browse' as Tab, movieSlug: null, movieSource: 'vsmov' as const, watchTap: null }
+    if (path === '/tim-kiem') return { tab: 'search' as Tab, movieSlug: null, movieSource: 'vsmov' as const, watchTap: null }
+    if (path === '/ca-nhan') return { tab: 'library' as Tab, movieSlug: null, movieSource: 'vsmov' as const, watchTap: null }
+    if (path === '/cai-dat') return { tab: 'settings' as Tab, movieSlug: null, movieSource: 'vsmov' as const, watchTap: null }
+    return { tab: 'home' as Tab, movieSlug: null, movieSource: 'vsmov' as const, watchTap: null }
+  }
+
+  const initialRoute = parseRoute()
+  const [tab, setTab] = useState<Tab>(initialRoute.tab)
+  const [selectedMovie, setSelectedMovie] = useState<MovieItem | null>(() =>
+    initialRoute.movieSlug
+      ? {
+          name: initialRoute.movieSlug,
+          slug: initialRoute.movieSlug,
+          posterUrl: '',
+          thumbUrl: '',
+          source: initialRoute.movieSource,
+        }
+      : null
+  )
   const [playerState, setPlayerState] = useState<{
     detail: MovieDetail
     servers: EpisodeServer[]
@@ -44,6 +77,77 @@ export function App() {
     epIdx: number
     posSec: number
   } | null>(null)
+
+  const navigateUrl = (url: string) => {
+    if (window.location.pathname + window.location.search !== url) {
+      window.history.pushState({}, '', url)
+    }
+  }
+
+  const goTab = (nextTab: Tab) => {
+    setPlayerState(null)
+    setSelectedMovie(null)
+    setTab(nextTab)
+    const map: Record<Tab, string> = {
+      home: '/',
+      browse: '/kham-pha',
+      search: '/tim-kiem',
+      library: '/ca-nhan',
+      settings: '/cai-dat',
+    }
+    navigateUrl(map[nextTab])
+  }
+
+  const openMovie = (movie: MovieItem) => {
+    setPlayerState(null)
+    setSelectedMovie(movie)
+    const srcParam = movie.source !== 'vsmov' ? `?src=${movie.source}` : ''
+    navigateUrl(`/phim/${encodeURIComponent(movie.slug)}${srcParam}`)
+  }
+
+  const openPlayer = (
+    detail: MovieDetail,
+    servers: EpisodeServer[],
+    serverIdx: number,
+    epIdx: number,
+    posSec: number
+  ) => {
+    setPlayerState({ detail, servers, serverIdx, epIdx, posSec })
+    const ep = servers[serverIdx]?.serverData[epIdx]
+    const tapParam = encodeURIComponent(ep?.slug || String(epIdx + 1))
+    const srcParam = detail.source !== 'vsmov' ? `&src=${detail.source}` : ''
+    navigateUrl(`/xem-phim/${encodeURIComponent(detail.slug)}?tap=${tapParam}${srcParam}`)
+  }
+
+  const goBackStep = () => {
+    if (window.history.length > 1) {
+      window.history.back()
+    } else if (playerState) {
+      setPlayerState(null)
+    } else if (selectedMovie) {
+      goTab('home')
+    }
+  }
+
+  // Sync browser Back / Forward buttons step-by-step
+  useEffect(() => {
+    const onPopState = () => {
+      const r = parseRoute()
+      if (!r.watchTap) setPlayerState(null)
+      if (r.movieSlug) {
+        setSelectedMovie((prev) =>
+          prev?.slug === r.movieSlug
+            ? prev
+            : { name: r.movieSlug, slug: r.movieSlug, posterUrl: '', thumbUrl: '', source: r.movieSource }
+        )
+      } else {
+        setSelectedMovie(null)
+        setTab(r.tab)
+      }
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
 
   // Home state
   const [heroMovies, setHeroMovies] = useState<MovieItem[]>([])
@@ -165,10 +269,7 @@ export function App() {
       <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0A0A14]/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3">
           <button
-            onClick={() => {
-              setSelectedMovie(null)
-              setTab('home')
-            }}
+            onClick={() => goTab('home')}
             className="flex items-center gap-2.5"
           >
             <img src="/icon-512.png" alt="LumiPlay" className="h-8 w-8 rounded-lg" />
@@ -189,10 +290,7 @@ export function App() {
             ).map(([id, label, Icon]) => (
               <button
                 key={id}
-                onClick={() => {
-                  setSelectedMovie(null)
-                  setTab(id)
-                }}
+                onClick={() => goTab(id)}
                 className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
                   tab === id && !selectedMovie
                     ? 'bg-[#F5C451] text-[#0A0A14]'
@@ -212,10 +310,8 @@ export function App() {
         {selectedMovie ? (
           <DetailView
             movie={selectedMovie}
-            onBack={() => setSelectedMovie(null)}
-            onPlay={(detail, servers, serverIdx, epIdx, posSec) =>
-              setPlayerState({ detail, servers, serverIdx, epIdx, posSec })
-            }
+            onBack={goBackStep}
+            onPlay={openPlayer}
           />
         ) : tab === 'home' ? (
           <div className="mx-auto max-w-7xl space-y-8 px-4 pt-4">
@@ -234,7 +330,7 @@ export function App() {
                   </span>
                   <h1 className="line-clamp-2 text-xl font-extrabold text-white sm:text-3xl">{hero.name}</h1>
                   <button
-                    onClick={() => setSelectedMovie(hero)}
+                    onClick={() => openMovie(hero)}
                     className="inline-flex items-center gap-2 rounded-xl bg-[#F5C451] px-5 py-2.5 text-xs font-bold text-[#0A0A14] shadow-lg hover:brightness-110"
                   >
                     <Play size={15} fill="currentColor" /> Xem Ngay
@@ -267,7 +363,7 @@ export function App() {
                   <div className="flex items-center justify-between">
                     <h2 className="text-base font-bold text-white sm:text-lg">{sec.title}</h2>
                     <button
-                      onClick={() => setTab('browse')}
+                      onClick={() => goTab('browse')}
                       className="text-xs font-semibold text-[#F5C451] hover:underline"
                     >
                       Xem tất cả ›
@@ -275,7 +371,7 @@ export function App() {
                   </div>
                   <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7">
                     {sec.items.map((m) => (
-                      <MovieCard key={m.source + m.slug} movie={m} onClick={setSelectedMovie} />
+                      <MovieCard key={m.source + m.slug} movie={m} onClick={openMovie} />
                     ))}
                   </div>
                 </section>
@@ -307,7 +403,7 @@ export function App() {
             ) : (
               <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
                 {browseMovies.map((m) => (
-                  <MovieCard key={m.source + m.slug} movie={m} onClick={setSelectedMovie} />
+                  <MovieCard key={m.source + m.slug} movie={m} onClick={openMovie} />
                 ))}
               </div>
             )}
@@ -348,7 +444,7 @@ export function App() {
             ) : (
               <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
                 {searchResults.map((m) => (
-                  <MovieCard key={m.source + m.slug} movie={m} onClick={setSelectedMovie} />
+                  <MovieCard key={m.source + m.slug} movie={m} onClick={openMovie} />
                 ))}
               </div>
             )}
@@ -380,7 +476,7 @@ export function App() {
                   <button
                     key={h.slug}
                     onClick={() =>
-                      setSelectedMovie({
+                      openMovie({
                         name: h.name,
                         originName: h.originName,
                         slug: h.slug,
@@ -402,7 +498,7 @@ export function App() {
             <h2 className="pt-2 text-lg font-bold">Phim yêu thích</h2>
             <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
               {loadFavorites().map((m) => (
-                <MovieCard key={m.slug} movie={m} onClick={setSelectedMovie} />
+                <MovieCard key={m.slug} movie={m} onClick={openMovie} />
               ))}
             </div>
           </div>
@@ -449,10 +545,7 @@ export function App() {
         ).map(([id, label, Icon]) => (
           <button
             key={id}
-            onClick={() => {
-              setSelectedMovie(null)
-              setTab(id)
-            }}
+            onClick={() => goTab(id)}
             className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[10px] font-semibold ${
               tab === id && !selectedMovie ? 'text-[#F5C451]' : 'text-white/60'
             }`}
@@ -471,7 +564,7 @@ export function App() {
           initialServerIndex={playerState.serverIdx}
           initialEpisodeIndex={playerState.epIdx}
           initialPositionSec={playerState.posSec}
-          onClose={() => setPlayerState(null)}
+          onClose={goBackStep}
         />
       )}
     </div>

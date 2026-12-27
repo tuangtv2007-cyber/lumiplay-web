@@ -532,7 +532,7 @@ export function App() {
                       )}
                     </div>
 
-                    <h1 className="line-clamp-2 text-2xl font-black tracking-tight text-white drop-shadow-lg sm:text-4xl lg:text-5xl">
+                    <h1 className="line-clamp-2 py-1 text-2xl font-black leading-snug tracking-tight text-white drop-shadow-lg sm:text-4xl lg:text-5xl">
                       {hero.name}
                     </h1>
                     {hero.originName && (

@@ -30,8 +30,10 @@ export function MovieCard({ movie, onClick, compact }: Props) {
             decoding="async"
             onLoad={() => setLoaded(true)}
             onError={() => {
-              if (imgSrc !== movie.thumbUrl && movie.thumbUrl) {
+              if (imgSrc !== movie.thumbUrl && movie.thumbUrl && !imgSrc.startsWith('/api/proxy')) {
                 setImgSrc(movie.thumbUrl)
+              } else if (imgSrc && !imgSrc.startsWith('/api/proxy')) {
+                setImgSrc(`/api/proxy?url=${encodeURIComponent(imgSrc)}&referer=${encodeURIComponent('https://vsmov.com/')}`)
               } else {
                 setFailed(true)
               }

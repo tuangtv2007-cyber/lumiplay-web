@@ -21,6 +21,9 @@ async function fetchText(url: string, referer = ''): Promise<string> {
 function fixImg(raw: unknown, prefix = ''): string {
   if (typeof raw !== 'string' || !raw.trim()) return ''
   const s = raw.trim()
+  // Convert Google Drive share links to direct image CDN URL
+  const driveMatch = s.match(/drive\.google\.com\/file\/d\/([^/?#]+)/i)
+  if (driveMatch) return `https://lh3.googleusercontent.com/d/${driveMatch[1]}=w500`
   if (s.startsWith('http://') || s.startsWith('https://')) return s
   if (s.startsWith('//')) return `https:${s}`
   if (prefix) return `${prefix.replace(/\/+$/, '')}/${s.replace(/^\/+/, '')}`

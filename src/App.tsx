@@ -317,7 +317,7 @@ export function App() {
   )
   const [latestApkVer, setLatestApkVer] = useState('Mới nhất')
 
-  // Auto-sync latest Android APK release from GitHub
+  // Auto-sync latest Android APK release from GitHub + remote sources.json domains
   useEffect(() => {
     fetch('https://api.github.com/repos/tuangtv2007-cyber/LumiPlay/releases/latest')
       .then((r) => (r.ok ? r.json() : null))
@@ -327,6 +327,27 @@ export function App() {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const apk = Array.isArray(data.assets) ? data.assets.find((a: any) => String(a.name || '').endsWith('.apk')) : null
         if (apk?.browser_download_url) setLatestApkUrl(String(apk.browser_download_url))
+      })
+      .catch(() => {})
+
+    fetch(`/sources.json?t=${Math.floor(Date.now() / 60000)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((cfg) => {
+        if (!cfg?.sources || !Array.isArray(cfg.sources)) return
+        setSources((prev) => {
+          let changed = false
+          const next = prev.map((s) => {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const remote = cfg.sources.find((r: any) => r.webId === s.id || r.id === s.id)
+            if (remote?.url && remote.url !== s.url) {
+              changed = true
+              return { ...s, url: String(remote.url) }
+            }
+            return s
+          })
+          if (changed) saveSources(next)
+          return changed ? next : prev
+        })
       })
       .catch(() => {})
   }, [])

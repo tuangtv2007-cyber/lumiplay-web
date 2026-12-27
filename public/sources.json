@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-27",
+  "sources": [
+    {
+      "id": "vsmov_default",
+      "webId": "vsmov",
+      "name": "VSMOV (Chính)",
+      "type": "vsmov",
+      "url": "https://vsmov.com/",
+      "mirrors": ["https://vsmov.com/"]
+    },
+    {
+      "id": "kkphim_default",
+      "webId": "phimapi",
+      "name": "CineStream (KKPhim)",
+      "type": "kkphim",
+      "url": "https://phimapi.com/",
+      "mirrors": ["https://phimapi.com/"]
+    },
+    {
+      "id": "motphim_default",
+      "webId": "motphim",
+      "name": "MotPhim",
+      "type": "motphim",
+      "url": "https://motphime.com/",
+      "mirrors": ["https://motphime.com/"]
+    },
+    {
+      "id": "cobephim_default",
+      "webId": "cobephim",
+      "name": "Cobephim",
+      "type": "cobephim",
+      "url": "https://cobephim.help/",
+      "mirrors": ["https://cobephim.help/"]
+    },
+    {
+      "id": "mephim_default",
+      "webId": "mephim",
+      "name": "MePhim",
+      "type": "mephim",
+      "url": "https://mephim.cc/",
+      "mirrors": ["https://mephim.cc/"]
+    }
+  ]
+}

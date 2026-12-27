@@ -533,8 +533,8 @@ export function App() {
                     src={hm.thumbUrl || hm.posterUrl}
                     alt={hm.name}
                     decoding="async"
-                    className={`absolute inset-0 h-full w-full object-cover object-top transition-all duration-700 ease-out ${
-                      idx === heroIdx ? 'scale-105 opacity-100' : 'scale-100 opacity-0'
+                    className={`absolute inset-0 h-full w-full object-cover object-center transition-all duration-700 ease-out ${
+                      idx === heroIdx ? 'scale-[1.02] opacity-100' : 'scale-100 opacity-0'
                     }`}
                   />
                 ))}

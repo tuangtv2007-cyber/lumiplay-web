@@ -35,11 +35,11 @@ import type { ApiSourceConfig, EpisodeServer, MovieDetail, MovieItem } from './t
 type Tab = 'home' | 'browse' | 'search' | 'library' | 'settings'
 
 const BROWSE_TABS = [
+  { id: 'phim-moi-cap-nhhat', label: 'Tất cả' },
+  { id: 'thinh-hanh', label: 'Thịnh hành' },
   { id: 'phim-le', label: 'Phim lẻ' },
   { id: 'phim-bo', label: 'Phim bộ' },
-  { id: 'thinh-hanh', label: 'Thịnh hành' },
   { id: 'hoat-hinh', label: 'Hoạt hình' },
-  { id: 'phim-moi-cap-nhhat', label: 'Tất cả' },
 ]
 
 const TOPIC_CARDS = [
@@ -245,7 +245,7 @@ export function App() {
         setTab(r.tab)
         const p = new URLSearchParams(window.location.search)
         if (r.tab === 'browse') {
-          setBrowseCat(p.get('cat') || 'phim-le')
+          setBrowseCat(p.get('cat') || 'phim-moi-cap-nhhat')
           setBrowsePage(Number(p.get('page')) || 1)
         } else if (r.tab === 'search') {
           setQuery(p.get('q') || '')
@@ -264,7 +264,7 @@ export function App() {
 
   // Browse state (synced with ?cat=...&genre=...&country=...&year=...&page=...)
   const initialParams = new URLSearchParams(window.location.search)
-  const [browseCat, setBrowseCat] = useState(initialParams.get('cat') || 'phim-le')
+  const [browseCat, setBrowseCat] = useState(initialParams.get('cat') || 'phim-moi-cap-nhhat')
   const [browseGenre, setBrowseGenre] = useState(initialParams.get('genre') || '')
   const [browseCountry, setBrowseCountry] = useState(initialParams.get('country') || '')
   const [browseYear, setBrowseYear] = useState(initialParams.get('year') || '')

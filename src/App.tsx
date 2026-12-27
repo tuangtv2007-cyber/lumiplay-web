@@ -905,7 +905,11 @@ export function App() {
                 <div className="h-9 w-9 animate-spin rounded-full border-4 border-[#F5C451] border-t-transparent" />
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 md:grid-cols-5">
+              <div
+                className={`grid grid-cols-2 gap-4 sm:grid-cols-4 ${
+                  browseMovies.length > 0 && browseMovies.length % 6 === 0 ? 'md:grid-cols-6' : 'md:grid-cols-5'
+                }`}
+              >
                 {browseMovies.map((m) => (
                   <MovieCard key={m.source + m.slug} movie={m} onClick={openMovie} />
                 ))}

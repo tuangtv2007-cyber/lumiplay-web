@@ -191,6 +191,9 @@ export function App() {
   const [historyFilter, setHistoryFilter] = useState('')
   const [sources, setSources] = useState<ApiSourceConfig[]>(() => loadSources())
   const [showDownloadMenu, setShowDownloadMenu] = useState(false)
+  const [showTvGuide, setShowTvGuide] = useState(false)
+  const [copiedTvCode, setCopiedTvCode] = useState(false)
+  const TV_DOWNLOADER_CODE = 'tinyurl.com/2bgxug5d'
   const [latestApkUrl, setLatestApkUrl] = useState(
     'https://github.com/tuangtv2007-cyber/LumiPlay/releases/latest'
   )
@@ -461,15 +464,15 @@ export function App() {
                     </div>
                   </div>
                   <div className="mt-3.5 grid grid-cols-2 gap-2">
-                    <a
-                      href={latestApkUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={() => setShowDownloadMenu(false)}
+                    <button
+                      onClick={() => {
+                        setShowDownloadMenu(false)
+                        setShowTvGuide(true)
+                      }}
                       className="flex items-center justify-center gap-1.5 rounded-xl bg-white/10 py-2.5 text-xs font-bold text-white ring-1 ring-white/15 transition hover:bg-[#F5C451] hover:text-[#0A0A14]"
                     >
                       <Tv size={15} /> Android TV
-                    </a>
+                    </button>
                     <a
                       href={latestApkUrl}
                       target="_blank"
@@ -980,6 +983,79 @@ export function App() {
           </button>
         ))}
       </nav>
+
+      {/* Android TV Downloader Guide Modal */}
+      {showTvGuide && (
+        <div
+          onClick={() => setShowTvGuide(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#141826] p-6 shadow-2xl"
+          >
+            <div className="flex items-center gap-3">
+              <img src="/icon-512.png" alt="LumiPlay" className="h-12 w-12 rounded-xl" />
+              <div>
+                <h3 className="text-base font-extrabold text-white">Cài LumiPlay lên Android TV</h3>
+                <p className="text-xs text-[#F5C451]">Phiên bản mới nhất: {latestApkVer}</p>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[#F5C451]/40 bg-[#0A0A14] p-4 text-center">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-white/55">
+                Mã / Link nhập vào Downloader (mục Home)
+              </p>
+              <p className="mt-1.5 select-all text-xl font-black tracking-wide text-[#F5C451]">
+                {TV_DOWNLOADER_CODE}
+              </p>
+              <button
+                onClick={() => {
+                  navigator.clipboard?.writeText(TV_DOWNLOADER_CODE)
+                  setCopiedTvCode(true)
+                  setTimeout(() => setCopiedTvCode(false), 2000)
+                }}
+                className="mt-2.5 rounded-lg bg-white/10 px-3 py-1 text-[11px] font-bold text-white hover:bg-[#F5C451] hover:text-[#0A0A14]"
+              >
+                {copiedTvCode ? 'Đã sao chép!' : 'Sao chép mã'}
+              </button>
+            </div>
+
+            <ol className="space-y-2 text-xs leading-relaxed text-white/80">
+              <li>
+                <strong className="text-white">Bước 1:</strong> Trên Android TV, mở <strong>CH Play</strong> tải app{' '}
+                <strong>Downloader by AFTVnews</strong> (nhớ cấp quyền <em>Cài đặt ứng dụng không xác định</em>).
+              </li>
+              <li>
+                <strong className="text-white">Bước 2:</strong> Mở <strong>Downloader → mục Home</strong> → nhập{' '}
+                <code className="rounded bg-white/10 px-1.5 py-0.5 text-[#F5C451]">{TV_DOWNLOADER_CODE}</code> → bấm{' '}
+                <strong>Go</strong>.
+              </li>
+              <li>
+                <strong className="text-white">Bước 3:</strong> Tải xong bấm <strong>Cài đặt (Install)</strong> →{' '}
+                <strong>Mở</strong> là xem ngay bằng remote!
+              </li>
+            </ol>
+
+            <div className="flex gap-2 pt-1">
+              <a
+                href={latestApkUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="flex-1 rounded-xl bg-white/10 py-2.5 text-center text-xs font-bold text-white hover:bg-white/20"
+              >
+                Tải file APK (USB)
+              </a>
+              <button
+                onClick={() => setShowTvGuide(false)}
+                className="flex-1 rounded-xl bg-[#F5C451] py-2.5 text-xs font-extrabold text-[#0A0A14]"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Fullscreen Video Player Modal */}
       {playerState && (

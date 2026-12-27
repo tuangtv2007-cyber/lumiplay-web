@@ -19,6 +19,7 @@ import {
   searchVsmov,
 } from './api/movieSources'
 import { MovieCard } from './components/MovieCard'
+import { MovieRow } from './components/MovieRow'
 import { PlayerModal } from './components/PlayerModal'
 import { DetailView } from './pages/DetailView'
 import { clearHistory, loadFavorites, loadHistory, loadSources, saveSources } from './store/localStore'
@@ -273,9 +274,9 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[#0A0A14] text-[#F4F6FA]">
-      {/* Desktop Top Navigation */}
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0A0A14]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3">
+      {/* Desktop Top Navigation (Glassmorphism) */}
+      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#0A0A14]/75 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between px-4 py-3 sm:px-6 lg:px-10">
           <button
             onClick={() => goTab('home')}
             className="flex items-center gap-2.5"
@@ -322,68 +323,127 @@ export function App() {
             onPlay={openPlayer}
           />
         ) : tab === 'home' ? (
-          <div className="mx-auto max-w-7xl space-y-8 px-4 pt-4">
-            {/* Hero Banner */}
-            {hero && (
-              <div className="relative h-64 overflow-hidden rounded-2xl bg-[#141724] ring-1 ring-white/10 sm:h-80 md:h-96">
+          <div className="space-y-8 pb-6">
+            {/* Full-Bleed Cinematic Hero Banner */}
+            {hero ? (
+              <div className="relative h-[56vh] min-h-[360px] max-h-[520px] w-full overflow-hidden bg-[#101320]">
                 <img
+                  key={hero.slug}
                   src={hero.thumbUrl || hero.posterUrl}
                   alt={hero.name}
-                  className="h-full w-full object-cover object-top"
+                  decoding="async"
+                  className="h-full w-full object-cover object-top transition-opacity duration-700"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A14] via-[#0A0A14]/45 to-transparent" />
-                <div className="absolute bottom-5 left-5 right-16 space-y-2">
-                  <span className="inline-block rounded-md bg-[#F5C451] px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#0A0A14]">
-                    Nổi bật
-                  </span>
-                  <h1 className="line-clamp-2 text-xl font-extrabold text-white sm:text-3xl">{hero.name}</h1>
-                  <button
-                    onClick={() => openMovie(hero)}
-                    className="inline-flex items-center gap-2 rounded-xl bg-[#F5C451] px-5 py-2.5 text-xs font-bold text-[#0A0A14] shadow-lg hover:brightness-110"
-                  >
-                    <Play size={15} fill="currentColor" /> Xem Ngay
-                  </button>
-                </div>
-                <div className="absolute bottom-5 right-5 flex gap-2">
-                  <button
-                    onClick={() => setHeroIdx((i) => (i - 1 + heroMovies.length) % heroMovies.length)}
-                    className="rounded-full bg-black/60 p-2 text-white hover:bg-[#F5C451] hover:text-[#0A0A14]"
-                  >
-                    <ChevronLeft size={18} />
-                  </button>
-                  <button
-                    onClick={() => setHeroIdx((i) => (i + 1) % heroMovies.length)}
-                    className="rounded-full bg-black/60 p-2 text-white hover:bg-[#F5C451] hover:text-[#0A0A14]"
-                  >
-                    <ChevronRight size={18} />
-                  </button>
-                </div>
-              </div>
-            )}
+                {/* Multi-layer Netflix/Cobephim gradient vignette */}
+                <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A14] via-[#0A0A14]/45 to-black/25" />
+                <div className="absolute inset-0 bg-gradient-to-r from-[#0A0A14]/90 via-[#0A0A14]/35 to-transparent" />
 
-            {homeLoading ? (
-              <div className="flex py-20 justify-center">
-                <div className="h-9 w-9 animate-spin rounded-full border-4 border-[#F5C451] border-t-transparent" />
+                <div className="absolute inset-x-0 bottom-0 mx-auto flex max-w-[1440px] items-end justify-between px-4 pb-8 sm:px-6 lg:px-10">
+                  <div className="max-w-2xl space-y-3">
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                      <span className="rounded-md bg-[#F5C451] px-2 py-0.5 uppercase tracking-wider text-[#0A0A14]">
+                        Nổi bật
+                      </span>
+                      {hero.year && (
+                        <span className="rounded-md bg-white/15 px-2 py-0.5 text-white backdrop-blur-md">
+                          {hero.year}
+                        </span>
+                      )}
+                      {(hero.episodeCurrent || hero.quality) && (
+                        <span className="rounded-md bg-white/15 px-2 py-0.5 text-[#F5C451] backdrop-blur-md">
+                          {hero.episodeCurrent || hero.quality}
+                        </span>
+                      )}
+                    </div>
+
+                    <h1 className="line-clamp-2 text-2xl font-black tracking-tight text-white drop-shadow-lg sm:text-4xl lg:text-5xl">
+                      {hero.name}
+                    </h1>
+                    {hero.originName && (
+                      <p className="line-clamp-1 text-xs font-medium text-white/70 sm:text-sm">
+                        {hero.originName}
+                      </p>
+                    )}
+
+                    <div className="flex items-center gap-3 pt-1">
+                      <button
+                        onClick={() => openMovie(hero)}
+                        className="inline-flex items-center gap-2 rounded-xl bg-[#F5C451] px-6 py-3 text-xs font-extrabold text-[#0A0A14] shadow-[0_8px_24px_rgba(245,196,81,0.35)] transition hover:scale-[1.03] hover:brightness-110 sm:text-sm"
+                      >
+                        <Play size={16} fill="currentColor" /> Xem Ngay
+                      </button>
+                      <button
+                        onClick={() => openMovie(hero)}
+                        className="inline-flex items-center gap-2 rounded-xl bg-white/12 px-5 py-3 text-xs font-bold text-white ring-1 ring-white/20 backdrop-blur-md transition hover:bg-white/20 sm:text-sm"
+                      >
+                        Chi tiết
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Slide controls + indicator dots */}
+                  <div className="hidden flex-col items-end gap-3 sm:flex">
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => setHeroIdx((i) => (i - 1 + heroMovies.length) % heroMovies.length)}
+                        className="rounded-full bg-black/55 p-2.5 text-white ring-1 ring-white/15 backdrop-blur-md transition hover:bg-[#F5C451] hover:text-[#0A0A14]"
+                      >
+                        <ChevronLeft size={18} />
+                      </button>
+                      <button
+                        onClick={() => setHeroIdx((i) => (i + 1) % heroMovies.length)}
+                        className="rounded-full bg-black/55 p-2.5 text-white ring-1 ring-white/15 backdrop-blur-md transition hover:bg-[#F5C451] hover:text-[#0A0A14]"
+                      >
+                        <ChevronRight size={18} />
+                      </button>
+                    </div>
+                    <div className="flex gap-1.5">
+                      {heroMovies.map((hm, idx) => (
+                        <button
+                          key={hm.slug + idx}
+                          onClick={() => setHeroIdx(idx)}
+                          className={`h-1.5 rounded-full transition-all ${
+                            idx === heroIdx ? 'w-6 bg-[#F5C451]' : 'w-1.5 bg-white/35 hover:bg-white/60'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
               </div>
             ) : (
-              homeSections.map((sec) => (
-                <section key={sec.title} className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-base font-bold text-white sm:text-lg">{sec.title}</h2>
-                    <button
-                      onClick={() => goTab('browse')}
-                      className="text-xs font-semibold text-[#F5C451] hover:underline"
-                    >
-                      Xem tất cả ›
-                    </button>
+              <div className="h-[52vh] min-h-[340px] w-full animate-pulse bg-gradient-to-b from-[#161A2C] to-[#0A0A14]" />
+            )}
+
+            {/* Horizontal Cinema Carousels */}
+            {homeLoading ? (
+              <div className="space-y-8 px-4 sm:px-6 lg:px-10">
+                {[0, 1].map((row) => (
+                  <div key={row} className="space-y-3">
+                    <div className="h-5 w-40 animate-pulse rounded-md bg-white/10" />
+                    <div className="flex gap-3.5 overflow-hidden">
+                      {[0, 1, 2, 3, 4, 5, 6].map((c) => (
+                        <div
+                          key={c}
+                          className="aspect-[2/3] w-32 shrink-0 animate-pulse rounded-xl bg-[#141826] sm:w-40 md:w-44"
+                        />
+                      ))}
+                    </div>
                   </div>
-                  <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7">
-                    {sec.items.map((m) => (
-                      <MovieCard key={m.source + m.slug} movie={m} onClick={openMovie} />
-                    ))}
-                  </div>
-                </section>
-              ))
+                ))}
+              </div>
+            ) : (
+              <div className="mx-auto max-w-[1440px] space-y-8">
+                {homeSections.map((sec) => (
+                  <MovieRow
+                    key={sec.title}
+                    title={sec.title}
+                    items={sec.items}
+                    onSelect={openMovie}
+                    onSeeAll={() => goTab('browse')}
+                  />
+                ))}
+              </div>
             )}
           </div>
         ) : tab === 'browse' ? (

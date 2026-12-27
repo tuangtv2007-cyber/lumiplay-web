@@ -32,9 +32,17 @@ export default {
           Accept: '*/*',
         })
         if (referer) headers.set('Referer', referer)
-        const upstream = await fetch(target, { headers, redirect: 'follow' })
+        const isStream = target.includes('.m3u8') || target.includes('.ts')
+        const upstream = await fetch(target, {
+          headers,
+          redirect: 'follow',
+          cf: isStream ? undefined : { cacheTtl: 180, cacheEverything: true },
+        } as RequestInit)
         const outHeaders = new Headers(upstream.headers)
         outHeaders.set('Access-Control-Allow-Origin', '*')
+        if (!isStream) {
+          outHeaders.set('Cache-Control', 'public, max-age=180, s-maxage=180')
+        }
         outHeaders.delete('content-security-policy')
         outHeaders.delete('x-frame-options')
         return new Response(upstream.body, { status: upstream.status, headers: outHeaders })

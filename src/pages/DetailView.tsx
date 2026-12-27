@@ -77,48 +77,75 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
       setActiveSource(movie.source)
       setLoading(false)
 
-      // Cross-source matching in background
-      const key = (primaryDetail?.name || movie.name).split('(')[0].trim()
-      if (!key) return
+      // Cross-source matching in background (try direct slug FIRST, then fallback to title/originName search)
+      const key = (primaryDetail?.name || movie.name).split('(')[0].replace(/:/g, ' ').replace(/\s+/g, ' ').trim()
+      const originKey = (primaryDetail?.originName || '').split('(')[0].replace(/:/g, ' ').replace(/\s+/g, ' ').trim()
+      const targetSlug = primaryDetail?.slug || movie.slug
+      if (!key && !targetSlug) return
 
       const tasks: Promise<void>[] = []
       if (vs.length === 0) {
         tasks.push(
-          searchVsmov(key).then(async (list) => {
+          (async () => {
+            const direct = await getVsmovDetail(targetSlug)
+            if (!cancelled && direct.servers.length > 0) {
+              setVsmovServers(direct.servers)
+              return
+            }
+            const list = await searchVsmov(key)
             if (list[0]) {
               const r = await getVsmovDetail(list[0].slug)
               if (!cancelled && r.servers.length > 0) setVsmovServers(r.servers)
             }
-          })
+          })()
         )
       }
       if (pa.length === 0) {
         tasks.push(
-          searchPhimApi(key).then(async (list) => {
+          (async () => {
+            const direct = await getPhimApiDetail(targetSlug)
+            if (!cancelled && direct.servers.length > 0) {
+              setPhimapiServers(direct.servers)
+              return
+            }
+            const list = (await searchPhimApi(key)).length > 0 ? await searchPhimApi(key) : originKey ? await searchPhimApi(originKey) : []
             if (list[0]) {
               const r = await getPhimApiDetail(list[0].slug)
               if (!cancelled && r.servers.length > 0) setPhimapiServers(r.servers)
             }
-          })
+          })()
         )
       }
       if (mp.length === 0) {
         tasks.push(
-          searchMotphim(key).then(async (list) => {
+          (async () => {
+            const direct = await getMotphimDetail(targetSlug)
+            if (!cancelled && direct.servers.length > 0) {
+              setMotphimServers(direct.servers)
+              return
+            }
+            const list = await searchMotphim(key)
             if (list[0]) {
               const r = await getMotphimDetail(list[0].slug)
               if (!cancelled && r.servers.length > 0) setMotphimServers(r.servers)
             }
-          })
+          })()
         )
       }
       tasks.push(
-        searchNguonc(key).then(async (list) => {
+        (async () => {
+          const direct = await getNguoncDetail(targetSlug)
+          if (!cancelled && direct.servers.length > 0) {
+            setNguoncServers(direct.servers)
+            return
+          }
+          let list = await searchNguonc(key)
+          if (list.length === 0 && originKey) list = await searchNguonc(originKey)
           if (list[0]) {
             const r = await getNguoncDetail(list[0].slug)
             if (!cancelled && r.servers.length > 0) setNguoncServers(r.servers)
           }
-        })
+        })()
       )
       tasks.push(
         searchCobephim(key).then(async (list) => {
@@ -128,7 +155,6 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
           }
         })
       )
-      const originKey = (primaryDetail?.originName || '').split('(')[0].trim()
       tasks.push(
         searchMephim(originKey || key).then(async (list) => {
           if (list[0]) {

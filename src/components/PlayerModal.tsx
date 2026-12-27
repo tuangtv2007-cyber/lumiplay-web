@@ -126,6 +126,7 @@ export function PlayerModal({
   const [muted, setMuted] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
+  const [scrubTime, setScrubTime] = useState<number | null>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [showControls, setShowControls] = useState(true)
   const [showSettings, setShowSettings] = useState(false)
@@ -187,14 +188,15 @@ export function PlayerModal({
         if (Hls.isSupported()) {
           hls = new Hls({
             loader: PngStrippingLoader as unknown as typeof Hls.DefaultConfig.loader,
-            maxBufferLength: 60,
-            maxMaxBufferLength: 120,
-            backBufferLength: 30,
+            maxBufferLength: 20,
+            maxMaxBufferLength: 45,
+            backBufferLength: 20,
+            maxBufferHole: 0.5,
             lowLatencyMode: false,
             enableWorker: true,
             startFragPrefetch: true,
-            fragLoadingMaxRetry: 6,
-            levelLoadingMaxRetry: 4,
+            fragLoadingMaxRetry: 4,
+            levelLoadingMaxRetry: 3,
           })
           hlsRef.current = hls
           hls.loadSource(streamUrl)
@@ -504,16 +506,26 @@ export function PlayerModal({
           {/* Bottom Bar */}
           <div className="pointer-events-auto space-y-2">
             <div className="flex items-center gap-3">
-              <span className="text-xs text-white/90">{fmtTime(currentTime)}</span>
+              <span className="text-xs text-white/90">{fmtTime(scrubTime ?? currentTime)}</span>
               <input
                 type="range"
                 min={0}
                 max={duration || 1}
-                value={currentTime}
-                onChange={(e) => {
-                  const t = Number(e.target.value)
-                  if (videoRef.current) videoRef.current.currentTime = t
-                  setCurrentTime(t)
+                value={scrubTime ?? currentTime}
+                onChange={(e) => setScrubTime(Number(e.target.value))}
+                onMouseUp={() => {
+                  if (scrubTime !== null && videoRef.current) {
+                    videoRef.current.currentTime = scrubTime
+                    setCurrentTime(scrubTime)
+                  }
+                  setScrubTime(null)
+                }}
+                onTouchEnd={() => {
+                  if (scrubTime !== null && videoRef.current) {
+                    videoRef.current.currentTime = scrubTime
+                    setCurrentTime(scrubTime)
+                  }
+                  setScrubTime(null)
                 }}
                 className="h-1.5 flex-1 cursor-pointer accent-[#F5C451]"
               />

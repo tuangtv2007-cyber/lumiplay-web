@@ -58,6 +58,40 @@ function fmtTime(sec: number): string {
     : `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
 }
 
+function stripFakePngHeader(buf: ArrayBuffer): ArrayBuffer {
+  const bytes = new Uint8Array(buf)
+  // Check PNG signature: 89 50 4E 47 (or non-0x47 prefix before MPEG-TS sync byte 0x47)
+  if (bytes.length > 376 && bytes[0] !== 0x47) {
+    const limit = Math.min(bytes.length - 189, 4096)
+    for (let i = 1; i < limit; i++) {
+      if (bytes[i] === 0x47 && bytes[i + 188] === 0x47) {
+        return buf.slice(i)
+      }
+    }
+  }
+  return buf
+}
+
+// Custom hls.js loader that strips fake PNG headers on VSMOV segments
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+class PngStrippingLoader extends (Hls.DefaultConfig.loader as any) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  load(context: any, config: any, callbacks: any) {
+    const origOnSuccess = callbacks.onSuccess
+    const wrappedCallbacks = {
+      ...callbacks,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      onSuccess: (response: any, stats: any, ctx: any, networkDetails: any) => {
+        if (response?.data instanceof ArrayBuffer) {
+          response.data = stripFakePngHeader(response.data)
+        }
+        origOnSuccess(response, stats, ctx, networkDetails)
+      },
+    }
+    super.load(context, config, wrappedCallbacks)
+  }
+}
+
 interface Props {
   movie: MovieDetail
   servers: EpisodeServer[]
@@ -152,6 +186,7 @@ export function PlayerModal({
         const streamUrl = resolved.m3u8Url
         if (Hls.isSupported()) {
           hls = new Hls({
+            loader: PngStrippingLoader as unknown as typeof Hls.DefaultConfig.loader,
             maxBufferLength: 60,
             maxMaxBufferLength: 120,
             backBufferLength: 30,

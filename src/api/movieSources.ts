@@ -106,6 +106,52 @@ export async function getVsmovCategory(slug: string, page = 1): Promise<MovieIte
   return (await getVsmovCategoryPaged(slug, page)).items
 }
 
+export async function getVsmovCountryPaged(slug: string, page = 1): Promise<{ items: MovieItem[]; totalPages: number }> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = await fetchJson<any>(`https://vsmov.com/api/quoc-gia/${slug}?page=${page}`)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const items = (data?.items || []).map((it: any): MovieItem => ({
+      name: String(it.name || ''),
+      originName: String(it.origin_name || ''),
+      slug: String(it.slug || ''),
+      posterUrl: fixImg(it.poster_url || it.thumb_url, 'https://vsmov.com'),
+      thumbUrl: fixImg(it.thumb_url || it.poster_url, 'https://vsmov.com'),
+      year: Number(it.year) || undefined,
+      quality: typeof it.quality === 'string' ? it.quality : 'HD',
+      episodeCurrent: typeof it.episode_current === 'string' ? it.episode_current : '',
+      source: 'vsmov',
+    }))
+    const totalPages = Number(data?.pagination?.totalPages) || Number(data?.totalPages) || 50
+    return { items, totalPages }
+  } catch {
+    return { items: [], totalPages: 1 }
+  }
+}
+
+export async function getVsmovYearPaged(year: string, page = 1): Promise<{ items: MovieItem[]; totalPages: number }> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = await fetchJson<any>(`https://phimapi.com/v1/api/nam/${year}?page=${page}&limit=20`)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const items = (data?.data?.items || []).map((it: any): MovieItem => ({
+      name: String(it.name || ''),
+      originName: String(it.origin_name || ''),
+      slug: String(it.slug || ''),
+      posterUrl: fixImg(it.poster_url || it.thumb_url, 'https://phimimg.com'),
+      thumbUrl: fixImg(it.thumb_url || it.poster_url, 'https://phimimg.com'),
+      year: Number(it.year) || Number(year),
+      quality: String(it.quality || 'HD'),
+      episodeCurrent: String(it.episode_current || ''),
+      source: 'phimapi',
+    }))
+    const totalPages = Number(data?.data?.params?.pagination?.totalPages) || 30
+    return { items, totalPages }
+  } catch {
+    return { items: [], totalPages: 1 }
+  }
+}
+
 export async function searchVsmov(keyword: string): Promise<MovieItem[]> {
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

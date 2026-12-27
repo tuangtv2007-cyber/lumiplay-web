@@ -17,8 +17,10 @@ import {
   getPhimApiLatest,
   getVsmovCategory,
   getVsmovCategoryPaged,
+  getVsmovCountryPaged,
   getVsmovList,
   getVsmovListPaged,
+  getVsmovYearPaged,
   searchMotphim,
   searchPhimApi,
   searchVsmov,
@@ -48,6 +50,38 @@ const TOPIC_CARDS = [
   { id: 'kinh-di', label: 'Kinh Dị', sub: 'Rùng rợn & bí ẩn', from: '#991B1B', to: '#450A0A' },
   { id: 'co-trang', label: 'Cổ Trang', sub: 'Kiếm hiệp & cung đấu', from: '#B45309', to: '#451A03' },
 ]
+
+const GENRE_OPTIONS = [
+  { id: '', label: 'Tất cả thể loại' },
+  { id: 'hanh-dong', label: 'Hành Động' },
+  { id: 'tinh-cam', label: 'Tình Cảm' },
+  { id: 'hai-huoc', label: 'Hài Hước' },
+  { id: 'co-trang', label: 'Cổ Trang' },
+  { id: 'tam-ly', label: 'Tâm Lý' },
+  { id: 'hinh-su', label: 'Hình Sự' },
+  { id: 'vien-tuong', label: 'Viễn Tưởng' },
+  { id: 'phieu-luu', label: 'Phiêu Lưu' },
+  { id: 'kinh-di', label: 'Kinh Dị' },
+  { id: 'hoat-hinh', label: 'Hoạt Hình' },
+  { id: 'vo-thuat', label: 'Võ Thuật' },
+  { id: 'bi-an', label: 'Bí Ẩn' },
+  { id: 'gia-dinh', label: 'Gia Đình' },
+]
+
+const COUNTRY_OPTIONS = [
+  { id: '', label: 'Tất cả quốc gia' },
+  { id: 'han-quoc', label: 'Hàn Quốc' },
+  { id: 'trung-quoc', label: 'Trung Quốc' },
+  { id: 'au-my', label: 'Âu Mỹ' },
+  { id: 'nhat-ban', label: 'Nhật Bản' },
+  { id: 'thai-lan', label: 'Thái Lan' },
+  { id: 'viet-nam', label: 'Việt Nam' },
+  { id: 'hong-kong', label: 'Hồng Kông' },
+  { id: 'dai-loan', label: 'Đài Loan' },
+  { id: 'an-do', label: 'Ấn Độ' },
+]
+
+const YEAR_OPTIONS = ['', '2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2018']
 
 export function App() {
   // URL-synced route state
@@ -180,9 +214,17 @@ export function App() {
   const [homeSections, setHomeSections] = useState<{ title: string; cat: string; items: MovieItem[] }[]>([])
   const [homeLoading, setHomeLoading] = useState(true)
 
-  // Browse state (synced with ?cat=...&page=...)
+  // Browse state (synced with ?cat=...&genre=...&country=...&year=...&page=...)
   const initialParams = new URLSearchParams(window.location.search)
   const [browseCat, setBrowseCat] = useState(initialParams.get('cat') || 'phim-le')
+  const [browseGenre, setBrowseGenre] = useState(initialParams.get('genre') || '')
+  const [browseCountry, setBrowseCountry] = useState(initialParams.get('country') || '')
+  const [browseYear, setBrowseYear] = useState(initialParams.get('year') || '')
+  const [browseSort, setBrowseSort] = useState<'latest' | 'year' | 'name'>('latest')
+  const [draftGenre, setDraftGenre] = useState(initialParams.get('genre') || '')
+  const [draftCountry, setDraftCountry] = useState(initialParams.get('country') || '')
+  const [draftYear, setDraftYear] = useState(initialParams.get('year') || '')
+  const [draftSort, setDraftSort] = useState<'latest' | 'year' | 'name'>('latest')
   const [browsePage, setBrowsePage] = useState(Number(initialParams.get('page')) || 1)
   const [browseTotalPages, setBrowseTotalPages] = useState(1)
   const [browseMovies, setBrowseMovies] = useState<MovieItem[]>([])
@@ -331,18 +373,32 @@ export function App() {
     return () => clearInterval(t)
   }, [heroMovies.length])
 
-  // Load Browse
+  // Load Browse (supports Category, Genre, Country, Year, and Sort)
   useEffect(() => {
     if (tab !== 'browse') return
     let cancelled = false
     setBrowseLoading(true)
-    const loader =
-      ['hanh-dong', 'tinh-cam', 'hoat-hinh', 'vien-tuong', 'kinh-di', 'co-trang'].includes(browseCat)
-        ? getVsmovCategoryPaged(browseCat, browsePage)
-        : getVsmovListPaged(browseCat === 'phim-moi-cap-nhhat' ? 'phim-moi-cap-nhat' : browseCat, browsePage)
+    const loader = browseGenre
+      ? getVsmovCategoryPaged(browseGenre, browsePage)
+      : browseCountry
+        ? getVsmovCountryPaged(browseCountry, browsePage)
+        : browseYear
+          ? getVsmovYearPaged(browseYear, browsePage)
+          : ['hanh-dong', 'tinh-cam', 'hoat-hinh', 'vien-tuong', 'kinh-di', 'co-trang'].includes(browseCat)
+            ? getVsmovCategoryPaged(browseCat, browsePage)
+            : getVsmovListPaged(browseCat === 'phim-moi-cap-nhhat' ? 'phim-moi-cap-nhat' : browseCat, browsePage)
     loader.then(({ items, totalPages }) => {
       if (!cancelled) {
-        setBrowseMovies(items)
+        let finalItems = [...items]
+        if (browseYear && !(!browseGenre && !browseCountry)) {
+          finalItems = finalItems.filter((m) => String(m.year || '') === browseYear)
+        }
+        if (browseSort === 'year') {
+          finalItems.sort((a, b) => (b.year || 0) - (a.year || 0))
+        } else if (browseSort === 'name') {
+          finalItems.sort((a, b) => a.name.localeCompare(b.name, 'vi'))
+        }
+        setBrowseMovies(finalItems)
         setBrowseTotalPages(Math.max(1, totalPages))
         setBrowseLoading(false)
         window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -351,7 +407,7 @@ export function App() {
     return () => {
       cancelled = true
     }
-  }, [tab, browseCat, browsePage])
+  }, [tab, browseCat, browseGenre, browseCountry, browseYear, browseSort, browsePage])
 
   // Debounced Search with smart title-prefix ranking (starts-with > word-starts-with > contains)
   useEffect(() => {
@@ -709,6 +765,124 @@ export function App() {
           </div>
         ) : tab === 'browse' ? (
           <div className="mx-auto max-w-7xl space-y-5 px-4 pt-4">
+            {/* Bộ lọc phim (Thể loại, Quốc gia, Năm phát hành, Sắp xếp) */}
+            <div className="rounded-2xl border border-white/10 bg-[#121521] p-4 shadow-xl">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F5C451]/15 text-[#F5C451]">
+                    <Compass size={19} />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-extrabold text-white sm:text-base">Bộ lọc phim</h2>
+                    <p className="text-[11px] text-white/55">
+                      Lọc phim theo thể loại, quốc gia, năm phát hành và sắp xếp.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      setDraftGenre('')
+                      setDraftCountry('')
+                      setDraftYear('')
+                      setDraftSort('latest')
+                      setBrowseGenre('')
+                      setBrowseCountry('')
+                      setBrowseYear('')
+                      setBrowseSort('latest')
+                      setBrowsePage(1)
+                      navigateUrl(`/kham-pha?cat=${browseCat}&page=1`)
+                    }}
+                    className="rounded-xl bg-white/10 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-white/20"
+                  >
+                    ↺ Xóa lọc
+                  </button>
+                  <button
+                    onClick={() => {
+                      setBrowseGenre(draftGenre)
+                      setBrowseCountry(draftCountry)
+                      setBrowseYear(draftYear)
+                      setBrowseSort(draftSort)
+                      setBrowsePage(1)
+                      const p = new URLSearchParams({ cat: browseCat, page: '1' })
+                      if (draftGenre) p.set('genre', draftGenre)
+                      if (draftCountry) p.set('country', draftCountry)
+                      if (draftYear) p.set('year', draftYear)
+                      navigateUrl(`/kham-pha?${p.toString()}`)
+                    }}
+                    className="rounded-xl bg-[#F5C451] px-4 py-2 text-xs font-extrabold text-[#0A0A14] shadow-md transition hover:brightness-110"
+                  >
+                    ✓ Áp dụng
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-white/50">
+                    Thể loại
+                  </label>
+                  <select
+                    value={draftGenre}
+                    onChange={(e) => setDraftGenre(e.target.value)}
+                    className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2 text-xs text-white focus:border-[#F5C451] focus:outline-none"
+                  >
+                    {GENRE_OPTIONS.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-white/50">
+                    Quốc gia
+                  </label>
+                  <select
+                    value={draftCountry}
+                    onChange={(e) => setDraftCountry(e.target.value)}
+                    className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2 text-xs text-white focus:border-[#F5C451] focus:outline-none"
+                  >
+                    {COUNTRY_OPTIONS.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-white/50">
+                    Năm phát hành
+                  </label>
+                  <select
+                    value={draftYear}
+                    onChange={(e) => setDraftYear(e.target.value)}
+                    className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2 text-xs text-white focus:border-[#F5C451] focus:outline-none"
+                  >
+                    {YEAR_OPTIONS.map((y) => (
+                      <option key={y || 'all'} value={y}>
+                        {y ? `Năm ${y}` : 'Tất cả năm'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-white/50">
+                    Sắp xếp
+                  </label>
+                  <select
+                    value={draftSort}
+                    onChange={(e) => setDraftSort(e.target.value as 'latest' | 'year' | 'name')}
+                    className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2 text-xs text-white focus:border-[#F5C451] focus:outline-none"
+                  >
+                    <option value="latest">Mới cập nhật</option>
+                    <option value="year">Năm mới nhất</option>
+                    <option value="name">Tên A → Z</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
             <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
               {BROWSE_TABS.map((t) => (
                 <button

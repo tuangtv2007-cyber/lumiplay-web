@@ -664,7 +664,7 @@ export function App() {
                 <div className="h-9 w-9 animate-spin rounded-full border-4 border-[#F5C451] border-t-transparent" />
               </div>
             ) : (
-              <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 md:grid-cols-5">
                 {browseMovies.map((m) => (
                   <MovieCard key={m.source + m.slug} movie={m} onClick={openMovie} />
                 ))}

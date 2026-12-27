@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Bookmark,
   ChevronLeft,
@@ -191,9 +191,29 @@ export function App() {
   const [historyFilter, setHistoryFilter] = useState('')
   const [sources, setSources] = useState<ApiSourceConfig[]>(() => loadSources())
   const [showDownloadMenu, setShowDownloadMenu] = useState(false)
+  const downloadMenuRef = useRef<HTMLDivElement>(null)
   const [showTvGuide, setShowTvGuide] = useState(false)
   const [copiedTvCode, setCopiedTvCode] = useState(false)
   const TV_DOWNLOADER_CODE = 'tinyurl.com/2bgxug5d'
+
+  // Close download dropdown when clicking outside or pressing Escape
+  useEffect(() => {
+    if (!showDownloadMenu) return
+    const onDown = (e: MouseEvent) => {
+      if (downloadMenuRef.current && !downloadMenuRef.current.contains(e.target as Node)) {
+        setShowDownloadMenu(false)
+      }
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowDownloadMenu(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [showDownloadMenu])
   const [latestApkUrl, setLatestApkUrl] = useState(
     'https://github.com/tuangtv2007-cyber/LumiPlay/releases/latest'
   )
@@ -442,10 +462,10 @@ export function App() {
             ))}
 
             {/* Cobephim-style "Tải ứng dụng LumiPlay" dropdown (auto-synced with GitHub Releases) */}
-            <div className="relative ml-2">
+            <div ref={downloadMenuRef} className="relative ml-2">
               <button
                 onClick={() => setShowDownloadMenu((v) => !v)}
-                className="flex items-center gap-2 rounded-xl bg-white/[0.08] px-3 py-1.5 text-left ring-1 ring-white/10 transition hover:bg-white/15 hover:ring-[#F5C451]/60"
+                className="flex items-center gap-2 rounded-xl bg-white/[0.08] px-3 py-1.5 text-left ring-1 ring-white/10 transition-all duration-200 hover:bg-white/15 hover:ring-[#F5C451]/60 active:scale-95"
               >
                 <Download size={16} className="text-[#F5C451]" />
                 <div className="leading-tight">
@@ -455,7 +475,7 @@ export function App() {
               </button>
 
               {showDownloadMenu && (
-                <div className="absolute right-0 mt-2 w-72 rounded-2xl border border-white/15 bg-[#141826]/95 p-4 shadow-2xl backdrop-blur-xl">
+                <div className="animate-pop-in absolute right-0 mt-2 w-72 rounded-2xl border border-white/15 bg-[#141826]/95 p-4 shadow-2xl backdrop-blur-xl">
                   <div className="flex items-center gap-3">
                     <img src="/icon-512.png" alt="LumiPlay" className="h-12 w-12 rounded-xl shadow-md" />
                     <div>
@@ -882,16 +902,25 @@ export function App() {
                         </div>
                         <p className="truncate text-xs text-white/50">{src.url}</p>
                       </button>
-                      <input
-                        type="checkbox"
-                        checked={src.enabled}
-                        onChange={() => {
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={src.enabled}
+                        onClick={() => {
                           const next = sources.map((s) => (s.id === src.id ? { ...s, enabled: !s.enabled } : s))
                           setSources(next)
                           saveSources(next)
                         }}
-                        className="h-5 w-5 accent-[#F5C451]"
-                      />
+                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 ${
+                          src.enabled ? 'bg-[#F5C451]' : 'bg-white/15'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full transition-transform duration-200 ${
+                            src.enabled ? 'translate-x-6 bg-[#0A0A14]' : 'translate-x-1 bg-white/70'
+                          }`}
+                        />
+                      </button>
                     </div>
 
                     {isExp && (

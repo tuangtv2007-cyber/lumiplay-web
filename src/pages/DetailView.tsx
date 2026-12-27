@@ -276,7 +276,7 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
                       : 'bg-white/10 text-white hover:bg-white/20'
                   }`}
                 >
-                  VSMOV ({vsmovServers.length})
+                  N1 ({vsmovServers.length})
                 </button>
               )}
               {phimapiServers.length > 0 && (
@@ -291,7 +291,7 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
                       : 'bg-white/10 text-white hover:bg-white/20'
                   }`}
                 >
-                  CineStream ({phimapiServers.length})
+                  N2 ({phimapiServers.length})
                 </button>
               )}
               {nguoncServers.length > 0 && (
@@ -306,7 +306,7 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
                       : 'bg-white/10 text-white hover:bg-white/20'
                   }`}
                 >
-                  NguonC ({nguoncServers.length})
+                  N3 ({nguoncServers.length})
                 </button>
               )}
               {motphimServers.length > 0 && (
@@ -321,7 +321,7 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
                       : 'bg-white/10 text-white hover:bg-white/20'
                   }`}
                 >
-                  MotPhim ({motphimServers.length})
+                  N4 ({motphimServers.length})
                 </button>
               )}
               {cobephimServers.length > 0 && (
@@ -336,7 +336,7 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
                       : 'bg-white/10 text-white hover:bg-white/20'
                   }`}
                 >
-                  Cobephim ({cobephimServers.length})
+                  N5 ({cobephimServers.length})
                 </button>
               )}
               {mephimServers.length > 0 && (
@@ -351,7 +351,7 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
                       : 'bg-white/10 text-white hover:bg-white/20'
                   }`}
                 >
-                  MePhim ({mephimServers.length})
+                  N6 ({mephimServers.length})
                 </button>
               )}
             </div>

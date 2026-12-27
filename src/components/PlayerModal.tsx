@@ -473,16 +473,16 @@ export function PlayerModal({
               <p className="text-xs text-[#F5C451]">
                 Tập {currentEp?.name} • {servers[serverIdx]?.serverName} •{' '}
                 {movie.source === 'vsmov'
-                  ? 'VSMOV'
+                  ? 'N1'
                   : movie.source === 'phimapi'
-                    ? 'CineStream'
+                    ? 'N2'
                     : movie.source === 'nguonc'
-                      ? 'NguonC'
+                      ? 'N3'
                       : movie.source === 'motphim'
-                        ? 'MotPhim'
+                        ? 'N4'
                         : movie.source === 'cobephim'
-                          ? 'Cobephim'
-                          : 'MePhim'}
+                          ? 'N5'
+                          : 'N6'}
               </p>
             </div>
           </div>

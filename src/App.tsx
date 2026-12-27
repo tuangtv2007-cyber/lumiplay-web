@@ -1273,6 +1273,19 @@ export function App() {
                         className="min-w-0 flex-1 text-left"
                       >
                         <div className="flex items-center gap-2">
+                          <span className="rounded-md bg-[#F5C451]/15 px-1.5 py-0.5 text-[11px] font-extrabold text-[#F5C451] ring-1 ring-[#F5C451]/35">
+                            {src.type === 'vsmov'
+                              ? 'N1'
+                              : src.type === 'phimapi'
+                                ? 'N2'
+                                : src.type === 'nguonc'
+                                  ? 'N3'
+                                  : src.type === 'motphim'
+                                    ? 'N4'
+                                    : src.type === 'cobephim'
+                                      ? 'N5'
+                                      : 'N6'}
+                          </span>
                           <span className="text-sm font-bold text-white">{src.name}</span>
                           {st !== undefined && st !== null && (
                             <span

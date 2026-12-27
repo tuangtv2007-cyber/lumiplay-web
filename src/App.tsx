@@ -523,73 +523,99 @@ export function App() {
           />
         ) : tab === 'home' ? (
           <div className="space-y-8 pb-6">
-            {/* Full-Bleed Cinematic Hero Banner */}
+            {/* Full-Screen VSMOV-Style Cinematic Hero Banner with Crossfade + Slide-Up + Progress Thumbnails */}
             {hero ? (
-              <div className="relative h-[56vh] min-h-[360px] max-h-[520px] w-full overflow-hidden bg-[#101320]">
-                <img
-                  key={hero.slug}
-                  src={hero.thumbUrl || hero.posterUrl}
-                  alt={hero.name}
-                  decoding="async"
-                  className="h-full w-full object-cover object-top transition-opacity duration-700"
-                />
-                {/* Multi-layer Netflix/Cobephim gradient vignette */}
-                <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A14] via-[#0A0A14]/45 to-black/25" />
-                <div className="absolute inset-0 bg-gradient-to-r from-[#0A0A14]/90 via-[#0A0A14]/35 to-transparent" />
+              <div className="group/hero relative h-[78vh] min-h-[480px] max-h-[680px] w-full overflow-hidden bg-[#0A0A14]">
+                {/* Stacked crossfading backdrops (zero black flash) */}
+                {heroMovies.map((hm, idx) => (
+                  <img
+                    key={hm.slug + idx}
+                    src={hm.thumbUrl || hm.posterUrl}
+                    alt={hm.name}
+                    decoding="async"
+                    className={`absolute inset-0 h-full w-full object-cover object-top transition-all duration-700 ease-out ${
+                      idx === heroIdx ? 'scale-105 opacity-100' : 'scale-100 opacity-0'
+                    }`}
+                  />
+                ))}
 
-                <div className="absolute inset-x-0 bottom-0 mx-auto flex max-w-[1440px] items-end justify-between px-4 pb-8 sm:px-6 lg:px-10">
-                  <div className="max-w-2xl space-y-3">
-                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-                      <span className="rounded-md bg-[#F5C451] px-2 py-0.5 uppercase tracking-wider text-[#0A0A14]">
-                        Nổi bật
-                      </span>
-                      {hero.year && (
-                        <span className="rounded-md bg-white/15 px-2 py-0.5 text-white backdrop-blur-md">
-                          {hero.year}
-                        </span>
-                      )}
-                      {(hero.episodeCurrent || hero.quality) && (
-                        <span className="rounded-md bg-white/15 px-2 py-0.5 text-[#F5C451] backdrop-blur-md">
-                          {hero.episodeCurrent || hero.quality}
-                        </span>
-                      )}
-                    </div>
+                {/* Deep cinematic vignettes */}
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0A0A14] via-[#0A0A14]/35 to-black/40" />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0A0A14]/95 via-[#0A0A14]/45 to-transparent" />
 
-                    <h1 className="line-clamp-2 py-1 text-2xl font-black leading-snug tracking-tight text-white drop-shadow-lg sm:text-4xl lg:text-5xl">
+                {/* Left / Right edge circular arrows */}
+                <button
+                  onClick={() => setHeroIdx((i) => (i - 1 + heroMovies.length) % heroMovies.length)}
+                  aria-label="Phim trước"
+                  className="absolute left-4 top-1/2 z-20 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-white ring-1 ring-white/20 backdrop-blur-md transition-all duration-200 hover:scale-110 hover:bg-[#F5C451] hover:text-[#0A0A14] sm:flex"
+                >
+                  <ChevronLeft size={22} />
+                </button>
+                <button
+                  onClick={() => setHeroIdx((i) => (i + 1) % heroMovies.length)}
+                  aria-label="Phim tiếp theo"
+                  className="absolute right-4 top-1/2 z-20 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-white ring-1 ring-white/20 backdrop-blur-md transition-all duration-200 hover:scale-110 hover:bg-[#F5C451] hover:text-[#0A0A14] sm:flex"
+                >
+                  <ChevronRight size={22} />
+                </button>
+
+                {/* Hero Content + Thumbnail Strip */}
+                <div className="absolute inset-x-0 bottom-0 mx-auto flex max-w-[1440px] items-end justify-between px-4 pb-10 sm:px-8 lg:px-14">
+                  <div key={hero.slug} className="animate-hero-text max-w-xl space-y-3">
+                    <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#F5C451]">
+                      ★ PHIM ĐỀ CỬ LUMIPLAY
+                    </p>
+
+                    <h1 className="line-clamp-2 py-1 text-3xl font-black uppercase leading-snug tracking-tight text-white drop-shadow-xl sm:text-4xl lg:text-5xl">
                       {hero.name}
                     </h1>
+
                     {hero.originName && (
-                      <p className="line-clamp-1 text-xs font-medium text-white/70 sm:text-sm">
+                      <p className="line-clamp-1 text-xs font-medium text-white/75 sm:text-sm">
                         {hero.originName}
                       </p>
                     )}
 
-                    <div className="flex items-center gap-3 pt-1">
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                      {(hero.episodeCurrent || hero.quality) && (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-red-600/90 px-3 py-1 text-white shadow">
+                          <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                          {hero.episodeCurrent || hero.quality}
+                        </span>
+                      )}
+                      {hero.year && (
+                        <span className="rounded-full bg-white/15 px-3 py-1 text-white backdrop-blur-md">
+                          {hero.year}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-3 pt-2">
                       <button
                         onClick={() => openMovie(hero)}
-                        className="inline-flex items-center gap-2 rounded-xl bg-[#F5C451] px-6 py-3 text-xs font-extrabold text-[#0A0A14] shadow-[0_8px_24px_rgba(245,196,81,0.35)] transition hover:scale-[1.03] hover:brightness-110 sm:text-sm"
+                        className="inline-flex items-center gap-2 rounded-full bg-[#F5C451] px-6 py-3 text-xs font-extrabold uppercase tracking-wide text-[#0A0A14] shadow-[0_10px_28px_rgba(245,196,81,0.4)] transition-all duration-200 hover:scale-105 hover:brightness-110 active:scale-95 sm:text-sm"
                       >
                         <Play size={16} fill="currentColor" /> Xem Ngay
                       </button>
                       <button
                         onClick={() => openMovie(hero)}
-                        className="inline-flex items-center gap-2 rounded-xl bg-white/12 px-5 py-3 text-xs font-bold text-white ring-1 ring-white/20 backdrop-blur-md transition hover:bg-white/20 sm:text-sm"
+                        className="inline-flex items-center gap-2 rounded-full bg-white/10 px-5 py-3 text-xs font-bold uppercase tracking-wide text-white ring-1 ring-white/25 backdrop-blur-md transition-all duration-200 hover:bg-white/20 active:scale-95 sm:text-sm"
                       >
-                        Chi tiết
+                        Chi tiết phim →
                       </button>
                     </div>
                   </div>
 
-                  {/* Cobephim-style interactive poster thumbnail strip */}
-                  <div className="hidden items-center gap-2 lg:flex">
+                  {/* Interactive thumbnail strip with 6s animated gold progress bar */}
+                  <div className="hidden items-center gap-2.5 lg:flex">
                     {heroMovies.map((hm, idx) => (
                       <button
                         key={hm.slug + idx}
                         onClick={() => setHeroIdx(idx)}
                         className={`relative h-14 w-24 overflow-hidden rounded-lg transition-all duration-300 ${
                           idx === heroIdx
-                            ? 'scale-105 ring-2 ring-[#F5C451] shadow-lg'
-                            : 'opacity-55 ring-1 ring-white/20 hover:opacity-90'
+                            ? 'scale-110 ring-2 ring-[#F5C451] shadow-[0_8px_20px_rgba(0,0,0,0.6)]'
+                            : 'opacity-55 ring-1 ring-white/20 hover:scale-105 hover:opacity-95'
                         }`}
                       >
                         <img
@@ -597,13 +623,19 @@ export function App() {
                           alt={hm.name}
                           className="h-full w-full object-cover"
                         />
+                        {idx === heroIdx && (
+                          <span
+                            key={`prog-${heroIdx}`}
+                            className="animate-hero-progress absolute bottom-0 left-0 right-0 h-1 bg-[#F5C451]"
+                          />
+                        )}
                       </button>
                     ))}
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="h-[52vh] min-h-[340px] w-full animate-pulse bg-gradient-to-b from-[#161A2C] to-[#0A0A14]" />
+              <div className="h-[72vh] min-h-[440px] w-full animate-pulse bg-gradient-to-b from-[#161A2C] to-[#0A0A14]" />
             )}
 
             {/* Cobephim-style Topic Gradient Cards ("Bạn đang quan tâm gì?") */}

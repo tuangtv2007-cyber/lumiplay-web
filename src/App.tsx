@@ -293,7 +293,7 @@ export function App() {
   const downloadMenuRef = useRef<HTMLDivElement>(null)
   const [showTvGuide, setShowTvGuide] = useState(false)
   const [copiedTvCode, setCopiedTvCode] = useState(false)
-  const TV_DOWNLOADER_CODE = 'tinyurl.com/237xg53p'
+  const TV_DOWNLOADER_CODE = 'tinyurl.com/28rtvdey'
 
   // Close download dropdown when clicking outside or pressing Escape
   useEffect(() => {

@@ -567,6 +567,28 @@ export async function getMephimDetail(slug: string): Promise<{ detail: MovieDeta
   }
 }
 
+export async function getTotalMovieCount(): Promise<number> {
+  const results = await Promise.allSettled([
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    fetchJson<any>('https://vsmov.com/api/danh-sach/phim-moi-cap-nhat?page=1').then(
+      (d) => Number(d?.pagination?.totalItems) || Number(d?.totalItems) || 0
+    ),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    fetchJson<any>('https://phimapi.com/danh-sach/phim-moi-cap-nhat?page=1').then(
+      (d) => Number(d?.pagination?.totalItems) || 0
+    ),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    fetchJson<any>('https://phim.nguonc.com/api/films/phim-moi-cap-nhat?page=1').then(
+      (d) => Number(d?.paginate?.total_items) || 0
+    ),
+  ])
+  let sum = 0
+  for (const r of results) {
+    if (r.status === 'fulfilled' && r.value > 0) sum += r.value
+  }
+  return sum
+}
+
 // ── Stream Resolver (Direct .m3u8 + MotPhim watch page + Subtitles) ──────
 export async function resolveEpisodeStream(episode: EpisodeItem): Promise<ResolvedStream> {
   if (episode.linkM3u8) {

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import {
   getPhimApiLatest,
+  getTotalMovieCount,
   getVsmovCategory,
   getVsmovCategoryPaged,
   getVsmovCountryPaged,
@@ -316,6 +317,7 @@ export function App() {
     'https://github.com/tuangtv2007-cyber/LumiPlay/releases/latest'
   )
   const [latestApkVer, setLatestApkVer] = useState('Mới nhất')
+  const [totalMovies, setTotalMovies] = useState<number>(0)
 
   // Auto-sync latest Android APK release from GitHub + remote sources.json domains
   useEffect(() => {
@@ -348,6 +350,10 @@ export function App() {
           if (changed) saveSources(next)
           return changed ? next : prev
         })
+      })
+    getTotalMovieCount()
+      .then((n) => {
+        if (n > 0) setTotalMovies(n)
       })
       .catch(() => {})
   }, [])
@@ -578,6 +584,21 @@ export function App() {
               className="w-full rounded-xl border border-white/10 bg-white/[0.06] py-2 pl-10 pr-4 text-xs text-white placeholder:text-white/45 transition focus:border-[#F5C451]/70 focus:bg-[#121626] focus:outline-none"
             />
           </div>
+
+          {/* Live Total Movies Counter Pill (auto-updated from live source APIs) */}
+          {totalMovies > 0 && (
+            <div
+              title="Tổng số phim đang có trên các nguồn LumiPlay (tự cập nhật hàng ngày)"
+              className="hidden items-center gap-2 rounded-full border border-white/10 bg-white/[0.05] px-3 py-1.5 text-[11px] font-bold text-white/85 xl:inline-flex"
+            >
+              <span className="relative flex h-2 w-2">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+              </span>
+              <span className="text-[#F5C451]">{totalMovies.toLocaleString('vi-VN')}</span>
+              <span className="text-white/60">phim</span>
+            </div>
+          )}
 
           <nav className="ml-auto hidden items-center gap-1 md:flex">
             {(

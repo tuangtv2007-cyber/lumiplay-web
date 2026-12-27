@@ -23,15 +23,61 @@ interface Props {
   onPlay: (detail: MovieDetail, servers: EpisodeServer[], serverIdx: number, epIdx: number, posSec: number) => void
 }
 
+interface CachedSources {
+  vsmov: EpisodeServer[]
+  phimapi: EpisodeServer[]
+  nguonc: EpisodeServer[]
+  motphim: EpisodeServer[]
+  cobephim: EpisodeServer[]
+  mephim: EpisodeServer[]
+}
+
+const sourceCache = new Map<string, CachedSources>()
+
+function normStr(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+function pickBestMatch(list: MovieItem[], targetName: string, targetOrigin: string, targetYear?: number): MovieItem | null {
+  if (!list.length) return null
+  const nName = normStr(targetName)
+  const nOrigin = normStr(targetOrigin)
+  let best: MovieItem | null = null
+  let bestScore = -1
+  for (const item of list.slice(0, 8)) {
+    const iName = normStr(item.name || '')
+    const iOrigin = normStr(item.originName || '')
+    const iSlug = normStr((item.slug || '').replace(/-/g, ' '))
+    let score = 0
+    if (nName && (iName === nName || iSlug === nName)) score += 100
+    else if (nName && (iName.includes(nName) || nName.includes(iName))) score += 60
+    if (nOrigin && (iOrigin === nOrigin || iSlug === nOrigin)) score += 100
+    else if (nOrigin && (iOrigin.includes(nOrigin) || nOrigin.includes(iOrigin))) score += 60
+    if (targetYear && item.year && item.year === targetYear) score += 20
+    if (score > bestScore) {
+      bestScore = score
+      best = item
+    }
+  }
+  return bestScore >= 40 ? best : list[0]
+}
+
 export function DetailView({ movie, onBack, onPlay }: Props) {
+  const cached = sourceCache.get(movie.slug)
   const [detail, setDetail] = useState<MovieDetail | null>(null)
   const [activeSource, setActiveSource] = useState<MovieItem['source']>(movie.source)
-  const [vsmovServers, setVsmovServers] = useState<EpisodeServer[]>([])
-  const [phimapiServers, setPhimapiServers] = useState<EpisodeServer[]>([])
-  const [nguoncServers, setNguoncServers] = useState<EpisodeServer[]>([])
-  const [motphimServers, setMotphimServers] = useState<EpisodeServer[]>([])
-  const [cobephimServers, setCobephimServers] = useState<EpisodeServer[]>([])
-  const [mephimServers, setMephimServers] = useState<EpisodeServer[]>([])
+  const [vsmovServers, setVsmovServers] = useState<EpisodeServer[]>(cached?.vsmov || [])
+  const [phimapiServers, setPhimapiServers] = useState<EpisodeServer[]>(cached?.phimapi || [])
+  const [nguoncServers, setNguoncServers] = useState<EpisodeServer[]>(cached?.nguonc || [])
+  const [motphimServers, setMotphimServers] = useState<EpisodeServer[]>(cached?.motphim || [])
+  const [cobephimServers, setCobephimServers] = useState<EpisodeServer[]>(cached?.cobephim || [])
+  const [mephimServers, setMephimServers] = useState<EpisodeServer[]>(cached?.mephim || [])
   const [selectedServer, setSelectedServer] = useState(0)
   const [loading, setLoading] = useState(true)
   const [matchingMore, setMatchingMore] = useState(false)
@@ -41,19 +87,21 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
 
   useEffect(() => {
     let cancelled = false
+    const hit = sourceCache.get(movie.slug)
     setLoading(true)
-    setVsmovServers([])
-    setPhimapiServers([])
-    setNguoncServers([])
-    setMotphimServers([])
-    setCobephimServers([])
-    setMephimServers([])
+    setVsmovServers(hit?.vsmov || [])
+    setPhimapiServers(hit?.phimapi || [])
+    setNguoncServers(hit?.nguonc || [])
+    setMotphimServers(hit?.motphim || [])
+    setCobephimServers(hit?.cobephim || [])
+    setMephimServers(hit?.mephim || [])
     setSelectedServer(0)
 
     ;(async () => {
       const targetSlug = movie.slug
+      const yearSlug = movie.year && !targetSlug.endsWith(`-${movie.year}`) ? `${targetSlug}-${movie.year}` : ''
 
-      // Fire ALL 6 sources in PARALLEL by direct slug immediately (3x-5x faster!)
+      // Fire ALL 6 sources in PARALLEL by direct slug immediately
       const primaryPromise =
         movie.source === 'phimapi'
           ? getPhimApiDetail(targetSlug)
@@ -78,101 +126,72 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
       const primaryDetail = primaryRes.detail
       setDetail(primaryDetail)
       setActiveSource(movie.source)
-      if (movie.source === 'vsmov') setVsmovServers(primaryRes.servers)
-      else if (movie.source === 'phimapi') setPhimapiServers(primaryRes.servers)
-      else if (movie.source === 'nguonc') setNguoncServers(primaryRes.servers)
-      else if (movie.source === 'motphim') setMotphimServers(primaryRes.servers)
+      const acc: CachedSources = {
+        vsmov: hit?.vsmov || [],
+        phimapi: hit?.phimapi || [],
+        nguonc: hit?.nguonc || [],
+        motphim: hit?.motphim || [],
+        cobephim: hit?.cobephim || [],
+        mephim: hit?.mephim || [],
+      }
+      if (movie.source === 'vsmov') { acc.vsmov = primaryRes.servers; setVsmovServers(primaryRes.servers) }
+      else if (movie.source === 'phimapi') { acc.phimapi = primaryRes.servers; setPhimapiServers(primaryRes.servers) }
+      else if (movie.source === 'nguonc') { acc.nguonc = primaryRes.servers; setNguoncServers(primaryRes.servers) }
+      else if (movie.source === 'motphim') { acc.motphim = primaryRes.servers; setMotphimServers(primaryRes.servers) }
       setLoading(false)
       setMatchingMore(true)
 
       const key = (primaryDetail?.name || movie.name).split('(')[0].replace(/:/g, ' ').replace(/\s+/g, ' ').trim()
-      const originKey = (primaryDetail?.originName || '').split('(')[0].replace(/:/g, ' ').replace(/\s+/g, ' ').trim()
+      const originKey = (primaryDetail?.originName || movie.originName || '').split('(')[0].replace(/:/g, ' ').replace(/\s+/g, ' ').trim()
+      const year = primaryDetail?.year || movie.year
 
-      // Resolve each parallel direct-slug promise; only fallback to search if direct slug was empty
+      const resolveWithFallback = async (
+        directPromise: Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }>,
+        getDetail: (s: string) => Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }>,
+        searchFn: (q: string) => Promise<MovieItem[]>,
+        onFound: (svs: EpisodeServer[]) => void
+      ) => {
+        const r = await directPromise
+        if (cancelled) return
+        if (r.servers.length > 0) {
+          onFound(r.servers)
+          return
+        }
+        // Try slug-year variant + parallel name/originName search
+        const tries: Promise<MovieItem[]>[] = []
+        if (key) tries.push(searchFn(key))
+        if (originKey && normStr(originKey) !== normStr(key)) tries.push(searchFn(originKey))
+
+        const [yearRes, ...searchLists] = await Promise.all([
+          yearSlug ? getDetail(yearSlug).catch(() => ({ detail: null, servers: [] as EpisodeServer[] })) : Promise.resolve({ detail: null, servers: [] as EpisodeServer[] }),
+          ...tries.map((p) => p.catch(() => [] as MovieItem[])),
+        ])
+        if (cancelled) return
+        if (yearRes.servers.length > 0) {
+          onFound(yearRes.servers)
+          return
+        }
+        const merged = searchLists.flat()
+        const best = pickBestMatch(merged, key, originKey, year)
+        if (best && best.slug !== targetSlug) {
+          const d2 = await getDetail(best.slug)
+          if (!cancelled && d2.servers.length > 0) onFound(d2.servers)
+        }
+      }
+
       const tasks: Promise<void>[] = [
-        parallelDirect.vsmov.then(async (r) => {
-          if (cancelled) return
-          if (r.servers.length > 0) {
-            setVsmovServers(r.servers)
-            return
-          }
-          if (!key) return
-          const list = await searchVsmov(key)
-          if (list[0]) {
-            const d2 = await getVsmovDetail(list[0].slug)
-            if (!cancelled && d2.servers.length > 0) setVsmovServers(d2.servers)
-          }
-        }),
-        parallelDirect.phimapi.then(async (r) => {
-          if (cancelled) return
-          if (r.servers.length > 0) {
-            setPhimapiServers(r.servers)
-            return
-          }
-          if (!key) return
-          let list = await searchPhimApi(key)
-          if (list.length === 0 && originKey) list = await searchPhimApi(originKey)
-          if (list[0]) {
-            const d2 = await getPhimApiDetail(list[0].slug)
-            if (!cancelled && d2.servers.length > 0) setPhimapiServers(d2.servers)
-          }
-        }),
-        parallelDirect.nguonc.then(async (r) => {
-          if (cancelled) return
-          if (r.servers.length > 0) {
-            setNguoncServers(r.servers)
-            return
-          }
-          if (!key) return
-          let list = await searchNguonc(key)
-          if (list.length === 0 && originKey) list = await searchNguonc(originKey)
-          if (list[0]) {
-            const d2 = await getNguoncDetail(list[0].slug)
-            if (!cancelled && d2.servers.length > 0) setNguoncServers(d2.servers)
-          }
-        }),
-        parallelDirect.motphim.then(async (r) => {
-          if (cancelled) return
-          if (r.servers.length > 0) {
-            setMotphimServers(r.servers)
-            return
-          }
-          if (!key) return
-          const list = await searchMotphim(key)
-          if (list[0]) {
-            const d2 = await getMotphimDetail(list[0].slug)
-            if (!cancelled && d2.servers.length > 0) setMotphimServers(d2.servers)
-          }
-        }),
-        parallelDirect.cobephim.then(async (r) => {
-          if (cancelled) return
-          if (r.servers.length > 0) {
-            setCobephimServers(r.servers)
-            return
-          }
-          if (!key) return
-          const list = await searchCobephim(key)
-          if (list[0]) {
-            const d2 = await getCobephimDetail(list[0].slug)
-            if (!cancelled && d2.servers.length > 0) setCobephimServers(d2.servers)
-          }
-        }),
-        parallelDirect.mephim.then(async (r) => {
-          if (cancelled) return
-          if (r.servers.length > 0) {
-            setMephimServers(r.servers)
-            return
-          }
-          if (!originKey && !key) return
-          const list = await searchMephim(originKey || key)
-          if (list[0]) {
-            const d2 = await getMephimDetail(list[0].slug)
-            if (!cancelled && d2.servers.length > 0) setMephimServers(d2.servers)
-          }
-        }),
+        resolveWithFallback(parallelDirect.vsmov, getVsmovDetail, searchVsmov, (s) => { acc.vsmov = s; setVsmovServers(s) }),
+        resolveWithFallback(parallelDirect.phimapi, getPhimApiDetail, searchPhimApi, (s) => { acc.phimapi = s; setPhimapiServers(s) }),
+        resolveWithFallback(parallelDirect.nguonc, getNguoncDetail, searchNguonc, (s) => { acc.nguonc = s; setNguoncServers(s) }),
+        resolveWithFallback(parallelDirect.motphim, getMotphimDetail, searchMotphim, (s) => { acc.motphim = s; setMotphimServers(s) }),
+        resolveWithFallback(parallelDirect.cobephim, getCobephimDetail, searchCobephim, (s) => { acc.cobephim = s; setCobephimServers(s) }),
+        resolveWithFallback(parallelDirect.mephim, getMephimDetail, searchMephim, (s) => { acc.mephim = s; setMephimServers(s) }),
       ]
       await Promise.allSettled(tasks)
-      if (!cancelled) setMatchingMore(false)
+      if (!cancelled) {
+        sourceCache.set(movie.slug, acc)
+        setMatchingMore(false)
+      }
     })()
 
     return () => {

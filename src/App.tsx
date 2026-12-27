@@ -178,6 +178,56 @@ export function App() {
   // Library & Settings
   const [historyFilter, setHistoryFilter] = useState('')
   const [sources, setSources] = useState<ApiSourceConfig[]>(() => loadSources())
+  const [syncNonce, setSyncNonce] = useState(0)
+  const [isSyncing, setIsSyncing] = useState(false)
+  const [syncMsg, setSyncMsg] = useState('')
+  const [lastSync, setLastSync] = useState(() => localStorage.getItem('lumiplay_last_sync') || '')
+  const [statusMap, setStatusMap] = useState<Record<string, boolean | null>>({})
+  const [expandedSrc, setExpandedSrc] = useState<string | null>(null)
+  const [editUrl, setEditUrl] = useState('')
+  const [showAddSrc, setShowAddSrc] = useState(false)
+  const [newSrcName, setNewSrcName] = useState('')
+  const [newSrcUrl, setNewSrcUrl] = useState('')
+
+  const pingOneSource = async (src: ApiSourceConfig): Promise<boolean> => {
+    try {
+      const testUrl =
+        src.type === 'phimapi'
+          ? `${src.url.replace(/\/+$/, '')}/danh-sach/phim-moi-cap-nhat?page=1`
+          : src.type === 'vsmov'
+            ? `${src.url.replace(/\/+$/, '')}/api/danh-sach/phim-moi-cap-nhat?page=1`
+            : src.url
+      const res = await fetch(`/api/proxy?url=${encodeURIComponent(testUrl)}`)
+      return res.ok
+    } catch {
+      return false
+    }
+  }
+
+  const syncAllSources = async () => {
+    if (isSyncing) return
+    setIsSyncing(true)
+    setSyncMsg('Đang đồng bộ & cập nhật phim mới từ tất cả nguồn...')
+    const nextStatus: Record<string, boolean | null> = {}
+    await Promise.all(
+      sources.map(async (s) => {
+        nextStatus[s.id] = s.enabled ? await pingOneSource(s) : null
+      })
+    )
+    setStatusMap(nextStatus)
+    const nowStr = new Date().toLocaleString('vi-VN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    })
+    setLastSync(nowStr)
+    localStorage.setItem('lumiplay_last_sync', nowStr)
+    setSyncNonce((n) => n + 1)
+    setSyncMsg('Đã đồng bộ & cập nhật phim mới từ tất cả nguồn!')
+    setIsSyncing(false)
+  }
 
   // Load Home
   useEffect(() => {
@@ -212,7 +262,7 @@ export function App() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [syncNonce])
 
   // Auto-slide Hero
   useEffect(() => {
@@ -612,30 +662,179 @@ export function App() {
             </div>
           </div>
         ) : (
-          <div className="mx-auto max-w-2xl space-y-5 px-4 pt-4">
-            <h2 className="text-lg font-bold">Cài đặt nguồn phim</h2>
-            <p className="text-xs text-white/60">
-              Mọi yêu cầu đều tự động đi qua Cloudflare Edge Proxy giúp vượt chặn nhà mạng VN trên cả PC & iOS.
+          <div className="mx-auto max-w-2xl space-y-5 px-4 pt-6">
+            <h2 className="text-xl font-extrabold text-white">Cài Đặt</h2>
+
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                disabled={isSyncing}
+                onClick={syncAllSources}
+                className="rounded-xl bg-[#F5C451] py-2.5 text-xs font-extrabold text-[#0A0A14] shadow-lg transition hover:brightness-110 disabled:opacity-50 sm:text-sm"
+              >
+                {isSyncing ? 'Đang đồng bộ...' : 'Đồng bộ tất cả'}
+              </button>
+              <button
+                onClick={() => setShowAddSrc((v) => !v)}
+                className="rounded-xl bg-[#141826] py-2.5 text-xs font-bold text-white ring-1 ring-white/15 transition hover:bg-white/10 sm:text-sm"
+              >
+                + Thêm API
+              </button>
+            </div>
+
+            {lastSync && (
+              <p className="text-xs text-white/50">
+                Tự động đồng bộ mỗi khi mở web • Lần cập nhật gần nhất: {lastSync}
+              </p>
+            )}
+            {syncMsg && <p className="text-xs font-semibold text-emerald-400">{syncMsg}</p>}
+
+            {showAddSrc && (
+              <div className="space-y-2.5 rounded-2xl border border-white/10 bg-[#141826] p-4">
+                <input
+                  value={newSrcName}
+                  onChange={(e) => setNewSrcName(e.target.value)}
+                  placeholder="Tên nguồn (VD: OPhim, NguonC...)"
+                  className="w-full rounded-xl border border-white/10 bg-[#0A0A14] px-3 py-2 text-xs text-white focus:border-[#F5C451] focus:outline-none"
+                />
+                <input
+                  value={newSrcUrl}
+                  onChange={(e) => setNewSrcUrl(e.target.value)}
+                  placeholder="Tên miền (VD: https://ophim1.com/)"
+                  className="w-full rounded-xl border border-white/10 bg-[#0A0A14] px-3 py-2 text-xs text-white focus:border-[#F5C451] focus:outline-none"
+                />
+                <button
+                  onClick={() => {
+                    if (!newSrcUrl.trim()) return
+                    const cleanUrl = newSrcUrl.trim().endsWith('/') ? newSrcUrl.trim() : `${newSrcUrl.trim()}/`
+                    const next: ApiSourceConfig[] = [
+                      ...sources,
+                      {
+                        id: `custom_${Date.now()}`,
+                        name: newSrcName.trim() || 'Nguồn tùy chỉnh',
+                        url: cleanUrl,
+                        type: 'vsmov',
+                        enabled: true,
+                      },
+                    ]
+                    setSources(next)
+                    saveSources(next)
+                    setNewSrcName('')
+                    setNewSrcUrl('')
+                    setShowAddSrc(false)
+                    setSyncMsg('Đã lưu nguồn mới vào danh sách!')
+                  }}
+                  className="w-full rounded-xl bg-[#F5C451] py-2 text-xs font-bold text-[#0A0A14]"
+                >
+                  Lưu nguồn mới
+                </button>
+              </div>
+            )}
+
+            <p className="text-xs font-medium text-white/55">
+              Danh sách nguồn ({sources.length}) — bấm để chỉnh sửa & cập nhật
             </p>
-            <div className="divide-y divide-white/10 rounded-2xl border border-white/10 bg-[#141724]">
-              {sources.map((src) => (
-                <div key={src.id} className="flex items-center justify-between p-4">
-                  <div>
-                    <p className="text-sm font-bold text-white">{src.name}</p>
-                    <p className="text-xs text-white/50">{src.url}</p>
+
+            <div className="divide-y divide-white/10 rounded-2xl border border-white/10 bg-[#141826]">
+              {sources.map((src) => {
+                const isExp = expandedSrc === src.id
+                const st = statusMap[src.id]
+                return (
+                  <div key={src.id} className="p-3.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <button
+                        onClick={() => {
+                          if (isExp) {
+                            setExpandedSrc(null)
+                          } else {
+                            setExpandedSrc(src.id)
+                            setEditUrl(src.url)
+                          }
+                        }}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-bold text-white">{src.name}</span>
+                          {st !== undefined && st !== null && (
+                            <span
+                              className={`h-2 w-2 rounded-full ${st ? 'bg-emerald-400' : 'bg-red-400'}`}
+                            />
+                          )}
+                        </div>
+                        <p className="truncate text-xs text-white/50">{src.url}</p>
+                      </button>
+                      <input
+                        type="checkbox"
+                        checked={src.enabled}
+                        onChange={() => {
+                          const next = sources.map((s) => (s.id === src.id ? { ...s, enabled: !s.enabled } : s))
+                          setSources(next)
+                          saveSources(next)
+                        }}
+                        className="h-5 w-5 accent-[#F5C451]"
+                      />
+                    </div>
+
+                    {isExp && (
+                      <div className="mt-3 space-y-2 border-t border-white/10 pt-3">
+                        <input
+                          value={editUrl}
+                          onChange={(e) => setEditUrl(e.target.value)}
+                          className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2 text-xs text-white focus:border-[#F5C451] focus:outline-none"
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => {
+                              const clean = editUrl.trim().endsWith('/') ? editUrl.trim() : `${editUrl.trim()}/`
+                              const next = sources.map((s) => (s.id === src.id ? { ...s, url: clean } : s))
+                              setSources(next)
+                              saveSources(next)
+                              setSyncMsg(`Đã lưu tên miền cho ${src.name}`)
+                            }}
+                            className="flex-1 rounded-xl bg-[#F5C451] py-2 text-xs font-bold text-[#0A0A14]"
+                          >
+                            Lưu
+                          </button>
+                          <button
+                            onClick={async () => {
+                              setSyncMsg(`Đang kiểm tra ${src.name}...`)
+                              const ok = await pingOneSource(src)
+                              setStatusMap((prev) => ({ ...prev, [src.id]: ok }))
+                              setSyncMsg(ok ? `${src.name}: Đã kết nối & cập nhật!` : `${src.name}: Không kết nối được.`)
+                              if (ok) setSyncNonce((n) => n + 1)
+                            }}
+                            className="flex-1 rounded-xl bg-white/10 py-2 text-xs font-bold text-white hover:bg-white/20"
+                          >
+                            Cập nhật
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <input
-                    type="checkbox"
-                    checked={src.enabled}
-                    onChange={() => {
-                      const next = sources.map((s) => (s.id === src.id ? { ...s, enabled: !s.enabled } : s))
-                      setSources(next)
-                      saveSources(next)
-                    }}
-                    className="h-5 w-5 accent-[#F5C451]"
-                  />
-                </div>
-              ))}
+                )
+              })}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <button
+                onClick={() => {
+                  localStorage.removeItem('lumiplay_sources')
+                  const defs = loadSources()
+                  setSources(defs)
+                  setSyncMsg('Đã khôi phục danh sách nguồn mặc định!')
+                }}
+                className="rounded-xl bg-[#141826] py-2.5 text-xs font-bold text-white ring-1 ring-white/10 hover:bg-white/10"
+              >
+                Mặc định
+              </button>
+              <button
+                onClick={() => {
+                  clearHistory()
+                  setSyncMsg('Đã xóa toàn bộ lịch sử xem!')
+                }}
+                className="rounded-xl bg-[#141826] py-2.5 text-xs font-bold text-red-400 ring-1 ring-white/10 hover:bg-red-500/15"
+              >
+                Xóa lịch sử
+              </button>
             </div>
           </div>
         )}

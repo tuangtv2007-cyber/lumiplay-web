@@ -35,6 +35,15 @@ const BROWSE_TABS = [
   { id: 'phim-moi-cap-nhhat', label: 'Tất cả' },
 ]
 
+const TOPIC_CARDS = [
+  { id: 'hanh-dong', label: 'Hành Động', sub: 'Kịch tính & mãn nhãn', from: '#4C1D95', to: '#1E1B4B' },
+  { id: 'tinh-cam', label: 'Tình Cảm', sub: 'Lãng mạn & sâu lắng', from: '#9D174D', to: '#3B0764' },
+  { id: 'hoat-hinh', label: 'Hoạt Hình', sub: 'Anime & 3D đặc sắc', from: '#0F766E', to: '#134E4A' },
+  { id: 'vien-tuong', label: 'Viễn Tưởng', sub: 'Vũ trụ & siêu anh hùng', from: '#1D4ED8', to: '#1E3A8A' },
+  { id: 'kinh-di', label: 'Kinh Dị', sub: 'Rùng rợn & bí ẩn', from: '#991B1B', to: '#450A0A' },
+  { id: 'co-trang', label: 'Cổ Trang', sub: 'Kiếm hiệp & cung đấu', from: '#B45309', to: '#451A03' },
+]
+
 export function App() {
   // URL-synced route state
   const parseRoute = () => {
@@ -277,8 +286,8 @@ export function App() {
     let cancelled = false
     setBrowseLoading(true)
     const loader =
-      browseCat === 'hoat-hinh'
-        ? getVsmovCategory('hoat-hinh', browsePage)
+      ['hanh-dong', 'tinh-cam', 'hoat-hinh', 'vien-tuong', 'kinh-di', 'co-trang'].includes(browseCat)
+        ? getVsmovCategory(browseCat, browsePage)
         : getVsmovList(browseCat === 'phim-moi-cap-nhhat' ? 'phim-moi-cap-nhat' : browseCat, browsePage)
     loader.then((list) => {
       if (!cancelled) {
@@ -351,25 +360,44 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[#0A0A14] text-[#F4F6FA]">
-      {/* Desktop Top Navigation (Glassmorphism) */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#0A0A14]/75 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between px-4 py-3 sm:px-6 lg:px-10">
-          <button
-            onClick={() => goTab('home')}
-            className="flex items-center gap-2.5"
-          >
-            <img src="/icon-512.png" alt="LumiPlay" className="h-8 w-8 rounded-lg" />
-            <span className="text-lg font-extrabold tracking-tight text-white">
-              Lumi<span className="text-[#F5C451]">Play</span>
-            </span>
+      {/* Cobephim-style Glass Header with Inline Search */}
+      <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-[#0B0D17]/80 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-[1440px] items-center gap-4 px-4 py-3 sm:px-6 lg:px-10">
+          <button onClick={() => goTab('home')} className="flex shrink-0 items-center gap-2.5">
+            <img src="/icon-512.png" alt="LumiPlay" className="h-8 w-8 rounded-lg shadow-md" />
+            <div className="text-left leading-none">
+              <span className="block text-base font-black tracking-tight text-white">
+                Lumi<span className="text-[#F5C451]">Play</span>
+              </span>
+              <span className="hidden text-[10px] font-medium text-white/45 sm:block">Phim hay cả rổ</span>
+            </div>
           </button>
 
-          <nav className="hidden items-center gap-1 md:flex">
+          {/* Inline Search Bar (Desktop) */}
+          <div className="relative hidden max-w-sm flex-1 md:block">
+            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/45" />
+            <input
+              value={query}
+              onFocus={() => {
+                if (tab !== 'search') goTab('search')
+              }}
+              onChange={(e) => {
+                const val = e.target.value
+                setQuery(val)
+                if (tab !== 'search') setTab('search')
+                const nextUrl = val.trim() ? `/tim-kiem?q=${encodeURIComponent(val.trim())}` : '/tim-kiem'
+                window.history.replaceState({}, '', nextUrl)
+              }}
+              placeholder="Tìm kiếm phim, diễn viên..."
+              className="w-full rounded-xl border border-white/10 bg-white/[0.06] py-2 pl-10 pr-4 text-xs text-white placeholder:text-white/45 transition focus:border-[#F5C451]/70 focus:bg-[#121626] focus:outline-none"
+            />
+          </div>
+
+          <nav className="ml-auto hidden items-center gap-1 md:flex">
             {(
               [
                 ['home', 'Trang chủ', Home],
                 ['browse', 'Khám phá', Compass],
-                ['search', 'Tìm kiếm', Search],
                 ['library', 'Cá nhân', Bookmark],
                 ['settings', 'Cài đặt', Settings],
               ] as const
@@ -377,10 +405,10 @@ export function App() {
               <button
                 key={id}
                 onClick={() => goTab(id)}
-                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
                   tab === id && !selectedMovie
-                    ? 'bg-[#F5C451] text-[#0A0A14]'
-                    : 'text-white/75 hover:bg-white/10 hover:text-white'
+                    ? 'text-[#F5C451] bg-white/[0.08]'
+                    : 'text-white/75 hover:bg-white/[0.05] hover:text-white'
                 }`}
               >
                 <Icon size={15} />
@@ -458,39 +486,57 @@ export function App() {
                     </div>
                   </div>
 
-                  {/* Slide controls + indicator dots */}
-                  <div className="hidden flex-col items-end gap-3 sm:flex">
-                    <div className="flex gap-2">
+                  {/* Cobephim-style interactive poster thumbnail strip */}
+                  <div className="hidden items-center gap-2 lg:flex">
+                    {heroMovies.map((hm, idx) => (
                       <button
-                        onClick={() => setHeroIdx((i) => (i - 1 + heroMovies.length) % heroMovies.length)}
-                        className="rounded-full bg-black/55 p-2.5 text-white ring-1 ring-white/15 backdrop-blur-md transition hover:bg-[#F5C451] hover:text-[#0A0A14]"
+                        key={hm.slug + idx}
+                        onClick={() => setHeroIdx(idx)}
+                        className={`relative h-14 w-24 overflow-hidden rounded-lg transition-all duration-300 ${
+                          idx === heroIdx
+                            ? 'scale-105 ring-2 ring-[#F5C451] shadow-lg'
+                            : 'opacity-55 ring-1 ring-white/20 hover:opacity-90'
+                        }`}
                       >
-                        <ChevronLeft size={18} />
-                      </button>
-                      <button
-                        onClick={() => setHeroIdx((i) => (i + 1) % heroMovies.length)}
-                        className="rounded-full bg-black/55 p-2.5 text-white ring-1 ring-white/15 backdrop-blur-md transition hover:bg-[#F5C451] hover:text-[#0A0A14]"
-                      >
-                        <ChevronRight size={18} />
-                      </button>
-                    </div>
-                    <div className="flex gap-1.5">
-                      {heroMovies.map((hm, idx) => (
-                        <button
-                          key={hm.slug + idx}
-                          onClick={() => setHeroIdx(idx)}
-                          className={`h-1.5 rounded-full transition-all ${
-                            idx === heroIdx ? 'w-6 bg-[#F5C451]' : 'w-1.5 bg-white/35 hover:bg-white/60'
-                          }`}
+                        <img
+                          src={hm.thumbUrl || hm.posterUrl}
+                          alt={hm.name}
+                          className="h-full w-full object-cover"
                         />
-                      ))}
-                    </div>
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>
             ) : (
               <div className="h-[52vh] min-h-[340px] w-full animate-pulse bg-gradient-to-b from-[#161A2C] to-[#0A0A14]" />
             )}
+
+            {/* Cobephim-style Topic Gradient Cards ("Bạn đang quan tâm gì?") */}
+            <section className="mx-auto max-w-[1440px] space-y-3 px-4 sm:px-6 lg:px-10">
+              <h2 className="text-base font-bold text-white sm:text-lg">Bạn đang quan tâm gì?</h2>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                {TOPIC_CARDS.map((tp) => (
+                  <button
+                    key={tp.id}
+                    onClick={() => {
+                      setBrowseCat(tp.id)
+                      setBrowsePage(1)
+                      setTab('browse')
+                      navigateUrl(`/kham-pha?cat=${tp.id}&page=1`)
+                    }}
+                    style={{ background: `linear-gradient(135deg, ${tp.from}, ${tp.to})` }}
+                    className="group relative overflow-hidden rounded-2xl p-4 text-left ring-1 ring-white/10 transition-all duration-300 hover:-translate-y-1 hover:ring-[#F5C451]/60"
+                  >
+                    <p className="text-sm font-extrabold text-white">{tp.label}</p>
+                    <p className="mt-1 text-[11px] text-white/70">{tp.sub}</p>
+                    <span className="mt-3 inline-block text-[11px] font-semibold text-[#F5C451] opacity-85 group-hover:translate-x-1 transition-transform">
+                      Xem chủ đề ›
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
 
             {/* Horizontal Cinema Carousels */}
             {homeLoading ? (

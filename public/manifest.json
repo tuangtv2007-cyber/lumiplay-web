@@ -1,0 +1,23 @@
+{
+  "name": "LumiPlay — Xem Phim Đa Nguồn",
+  "short_name": "LumiPlay",
+  "description": "Ứng dụng xem phim cá nhân đa nguồn (VSMOV, CineStream, MotPhim, Cobephim, MePhim)",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0A0A14",
+  "theme_color": "#0A0A14",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ]
+}

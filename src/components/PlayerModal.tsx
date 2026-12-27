@@ -1,0 +1,560 @@
+import { useEffect, useRef, useState } from 'react'
+import Hls from 'hls.js'
+import {
+  ArrowLeft,
+  ListVideo,
+  Maximize,
+  Minimize,
+  Pause,
+  Play,
+  RotateCcw,
+  RotateCw,
+  Settings,
+  Subtitles,
+  Volume2,
+  VolumeX,
+} from 'lucide-react'
+import { proxyUrl, resolveEpisodeStream } from '../api/movieSources'
+import { isAutoNextEnabled, saveWatchProgress, setAutoNextEnabled } from '../store/localStore'
+import type { EpisodeServer, MovieDetail, SubtitleTrack } from '../types/movie'
+
+interface Cue {
+  start: number
+  end: number
+  text: string
+}
+
+function parseVtt(raw: string): Cue[] {
+  const cues: Cue[] = []
+  const blocks = raw.replace(/\r/g, '').split(/\n\n+/)
+  const toSec = (t: string) => {
+    const parts = t.trim().replace(',', '.').split(':').map(Number)
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2]
+    if (parts.length === 2) return parts[0] * 60 + parts[1]
+    return 0
+  }
+  for (const b of blocks) {
+    const lines = b.split('\n').filter(Boolean)
+    const timeIdx = lines.findIndex((l) => l.includes('-->'))
+    if (timeIdx < 0) continue
+    const [s, e] = lines[timeIdx].split('-->')
+    const text = lines
+      .slice(timeIdx + 1)
+      .join('\n')
+      .replace(/<[^>]+>/g, '')
+      .trim()
+    if (text) cues.push({ start: toSec(s), end: toSec(e), text })
+  }
+  return cues
+}
+
+function fmtTime(sec: number): string {
+  const s = Math.max(0, Math.floor(sec))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const r = s % 60
+  return h > 0
+    ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
+    : `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
+}
+
+interface Props {
+  movie: MovieDetail
+  servers: EpisodeServer[]
+  initialServerIndex: number
+  initialEpisodeIndex: number
+  initialPositionSec: number
+  onClose: () => void
+}
+
+export function PlayerModal({
+  movie,
+  servers,
+  initialServerIndex,
+  initialEpisodeIndex,
+  initialPositionSec,
+  onClose,
+}: Props) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const [serverIdx] = useState(initialServerIndex)
+  const [epIdx, setEpIdx] = useState(initialEpisodeIndex)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [playing, setPlaying] = useState(true)
+  const [muted, setMuted] = useState(false)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [duration, setDuration] = useState(0)
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const [showControls, setShowControls] = useState(true)
+  const [showSettings, setShowSettings] = useState(false)
+  const [showEpisodes, setShowEpisodes] = useState(false)
+  const [speed, setSpeed] = useState(1)
+  const [cinemaMode, setCinemaMode] = useState(false)
+  const [subtitles, setSubtitles] = useState<SubtitleTrack[]>([])
+  const [subEnabled, setSubEnabled] = useState(true)
+  const [subBg, setSubBg] = useState(true)
+  const [subColor, setSubColor] = useState<'#FFFFFF' | '#F5C451' | '#67E8F9'>('#FFFFFF')
+  const [subSize, setSubSize] = useState(18)
+  const [cues, setCues] = useState<Cue[]>([])
+  const [autoNext, setAutoNext] = useState(() => isAutoNextEnabled(movie.slug))
+  const [nextCountdown, setNextCountdown] = useState<number | null>(null)
+
+  const episodes = servers[serverIdx]?.serverData || []
+  const currentEp = episodes[epIdx]
+
+  // Load stream
+  useEffect(() => {
+    if (!currentEp) return
+    let hls: Hls | null = null
+    let cancelled = false
+    setLoading(true)
+    setError(null)
+    setNextCountdown(null)
+    setCues([])
+
+    ;(async () => {
+      try {
+        const resolved = await resolveEpisodeStream(currentEp)
+        if (cancelled) return
+        setSubtitles(resolved.subtitles)
+        if (resolved.subtitles[0]?.url) {
+          fetch(proxyUrl(resolved.subtitles[0].url, resolved.referer))
+            .then((r) => r.text())
+            .then((txt) => {
+              if (!cancelled) setCues(parseVtt(txt))
+            })
+            .catch(() => {})
+        }
+
+        const video = videoRef.current
+        if (!video) return
+        if (!resolved.m3u8Url) {
+          setError('Không tìm thấy luồng video trực tiếp cho tập này. Hãy thử đổi nguồn phim khác.')
+          setLoading(false)
+          return
+        }
+
+        const streamUrl = resolved.m3u8Url
+        if (Hls.isSupported()) {
+          hls = new Hls({ maxBufferLength: 30, enableWorker: true })
+          hls.loadSource(streamUrl)
+          hls.attachMedia(video)
+          hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            if (initialPositionSec > 5 && epIdx === initialEpisodeIndex) {
+              video.currentTime = initialPositionSec
+            }
+            video.play().catch(() => {})
+            setLoading(false)
+          })
+          hls.on(Hls.Events.ERROR, (_e, data) => {
+            if (data.fatal) {
+              // Retry through proxy if direct CORS fails
+              if (!streamUrl.startsWith('/api/proxy')) {
+                hls?.loadSource(proxyUrl(streamUrl, resolved.referer))
+              } else {
+                setError('Lỗi phát video. Hãy thử đổi nguồn hoặc tải lại.')
+                setLoading(false)
+              }
+            }
+          })
+        } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+          // iOS Safari native HLS
+          video.src = streamUrl
+          video.addEventListener(
+            'loadedmetadata',
+            () => {
+              if (initialPositionSec > 5 && epIdx === initialEpisodeIndex) {
+                video.currentTime = initialPositionSec
+              }
+              video.play().catch(() => {})
+              setLoading(false)
+            },
+            { once: true }
+          )
+        }
+      } catch {
+        if (!cancelled) {
+          setError('Không thể tải luồng phát.')
+          setLoading(false)
+        }
+      }
+    })()
+
+    return () => {
+      cancelled = true
+      hls?.destroy()
+    }
+  }, [currentEp?.slug, serverIdx])
+
+  // Keyboard shortcuts for PC
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const v = videoRef.current
+      if (!v) return
+      if (e.code === 'Space') {
+        e.preventDefault()
+        if (v.paused) v.play()
+        else v.pause()
+      } else if (e.code === 'ArrowRight') {
+        v.currentTime = Math.min(v.duration || 0, v.currentTime + 10)
+      } else if (e.code === 'ArrowLeft') {
+        v.currentTime = Math.max(0, v.currentTime - 10)
+      } else if (e.code === 'KeyF') {
+        toggleFullscreen()
+      } else if (e.code === 'KeyM') {
+        v.muted = !v.muted
+        setMuted(v.muted)
+      } else if (e.code === 'Escape' && !document.fullscreenElement) {
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  // Auto-next countdown
+  useEffect(() => {
+    if (nextCountdown === null) return
+    if (nextCountdown <= 0) {
+      if (epIdx + 1 < episodes.length) setEpIdx((i) => i + 1)
+      setNextCountdown(null)
+      return
+    }
+    const t = setTimeout(() => setNextCountdown((c) => (c !== null ? c - 1 : null)), 1000)
+    return () => clearTimeout(t)
+  }, [nextCountdown, epIdx, episodes.length])
+
+  const togglePlay = () => {
+    const v = videoRef.current
+    if (!v) return
+    if (v.paused) v.play()
+    else v.pause()
+  }
+
+  const toggleFullscreen = () => {
+    const el = containerRef.current
+    if (!el) return
+    if (!document.fullscreenElement) {
+      el.requestFullscreen?.().catch(() => {})
+      setIsFullscreen(true)
+    } else {
+      document.exitFullscreen?.().catch(() => {})
+      setIsFullscreen(false)
+    }
+  }
+
+  const activeCue = subEnabled
+    ? cues.find((c) => currentTime >= c.start && currentTime <= c.end)?.text || ''
+    : ''
+
+  return (
+    <div
+      ref={containerRef}
+      onMouseMove={() => setShowControls(true)}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black select-none"
+    >
+      <video
+        ref={videoRef}
+        playsInline
+        onClick={togglePlay}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onTimeUpdate={(e) => {
+          const v = e.currentTarget
+          setCurrentTime(v.currentTime)
+          setDuration(v.duration || 0)
+          if (Math.floor(v.currentTime) % 5 === 0 && currentEp && v.duration > 0) {
+            saveWatchProgress({
+              slug: movie.slug,
+              source: movie.source,
+              name: movie.name,
+              originName: movie.originName,
+              posterUrl: movie.posterUrl,
+              episodeSlug: currentEp.slug,
+              episodeName: currentEp.name,
+              serverIndex: serverIdx,
+              positionSec: v.currentTime,
+              durationSec: v.duration,
+              updatedAt: Date.now(),
+            })
+          }
+        }}
+        onEnded={() => {
+          if (epIdx + 1 < episodes.length) {
+            setNextCountdown(autoNext ? 5 : null)
+          }
+        }}
+        className="h-full w-full object-contain"
+      />
+
+      {cinemaMode && <div className="pointer-events-none fixed inset-0 bg-black/25" />}
+
+      {/* Custom Subtitle Overlay */}
+      {activeCue && (
+        <div className="pointer-events-none absolute bottom-20 left-1/2 z-20 max-w-[85%] -translate-x-1/2 text-center">
+          <span
+            style={{
+              color: subColor,
+              fontSize: `${subSize}px`,
+              backgroundColor: subBg ? 'rgba(0,0,0,0.72)' : 'transparent',
+              textShadow: '0 2px 6px rgba(0,0,0,0.95)',
+            }}
+            className="whitespace-pre-line rounded-lg px-3 py-1 font-medium leading-snug"
+          >
+            {activeCue}
+          </span>
+        </div>
+      )}
+
+      {loading && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60">
+          <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#F5C451] border-t-transparent" />
+          <p className="mt-3 text-sm text-white/80">Đang tải luồng phát...</p>
+        </div>
+      )}
+
+      {error && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/85 p-6 text-center">
+          <p className="max-w-md text-sm text-red-400">{error}</p>
+          <button
+            onClick={onClose}
+            className="mt-4 rounded-xl bg-[#F5C451] px-5 py-2 text-sm font-bold text-[#0A0A14]"
+          >
+            Quay lại
+          </button>
+        </div>
+      )}
+
+      {/* Auto-next episode prompt */}
+      {nextCountdown !== null && epIdx + 1 < episodes.length && (
+        <div className="absolute bottom-24 right-6 z-30 rounded-2xl border border-white/15 bg-[#141724]/95 p-4 shadow-2xl">
+          <p className="text-xs text-white/60">Tập tiếp theo sau {nextCountdown}s</p>
+          <p className="mt-1 text-sm font-bold text-white">Tập {episodes[epIdx + 1].name}</p>
+          <div className="mt-3 flex gap-2">
+            <button
+              onClick={() => {
+                setNextCountdown(null)
+                setEpIdx(epIdx + 1)
+              }}
+              className="rounded-lg bg-[#F5C451] px-3 py-1.5 text-xs font-bold text-[#0A0A14]"
+            >
+              Chuyển ngay
+            </button>
+            <button
+              onClick={() => setNextCountdown(null)}
+              className="rounded-lg bg-white/10 px-3 py-1.5 text-xs text-white"
+            >
+              Hủy
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Top & Bottom Controls */}
+      {showControls && !error && (
+        <div className="pointer-events-none absolute inset-0 flex flex-col justify-between bg-gradient-to-b from-black/75 via-transparent to-black/85 p-4">
+          {/* Top Bar */}
+          <div className="pointer-events-auto flex items-center gap-3">
+            <button
+              onClick={onClose}
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white hover:bg-[#F5C451] hover:text-[#0A0A14]"
+            >
+              <ArrowLeft size={20} />
+            </button>
+            <div className="min-w-0">
+              <h2 className="truncate text-sm font-bold text-white sm:text-base">{movie.name}</h2>
+              <p className="text-xs text-[#F5C451]">
+                Tập {currentEp?.name} • {servers[serverIdx]?.serverName}
+              </p>
+            </div>
+          </div>
+
+          {/* Center Transport */}
+          <div className="pointer-events-auto flex items-center justify-center gap-8">
+            <button
+              onClick={() => {
+                if (videoRef.current) videoRef.current.currentTime = Math.max(0, videoRef.current.currentTime - 10)
+              }}
+              className="flex h-12 w-12 items-center justify-center rounded-full bg-black/55 text-white hover:bg-white/20"
+            >
+              <RotateCcw size={22} />
+            </button>
+            <button
+              onClick={togglePlay}
+              className="flex h-16 w-16 items-center justify-center rounded-full bg-[#F5C451] text-[#0A0A14] shadow-lg transition hover:scale-105"
+            >
+              {playing ? <Pause size={30} /> : <Play size={30} />}
+            </button>
+            <button
+              onClick={() => {
+                if (videoRef.current)
+                  videoRef.current.currentTime = Math.min(duration, videoRef.current.currentTime + 10)
+              }}
+              className="flex h-12 w-12 items-center justify-center rounded-full bg-black/55 text-white hover:bg-white/20"
+            >
+              <RotateCw size={22} />
+            </button>
+          </div>
+
+          {/* Bottom Bar */}
+          <div className="pointer-events-auto space-y-2">
+            <div className="flex items-center gap-3">
+              <span className="text-xs text-white/90">{fmtTime(currentTime)}</span>
+              <input
+                type="range"
+                min={0}
+                max={duration || 1}
+                value={currentTime}
+                onChange={(e) => {
+                  const t = Number(e.target.value)
+                  if (videoRef.current) videoRef.current.currentTime = t
+                  setCurrentTime(t)
+                }}
+                className="h-1.5 flex-1 cursor-pointer accent-[#F5C451]"
+              />
+              <span className="text-xs text-white/60">{fmtTime(duration)}</span>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <button
+                onClick={() => {
+                  if (!videoRef.current) return
+                  videoRef.current.muted = !muted
+                  setMuted(!muted)
+                }}
+                className="rounded-lg p-2 text-white hover:bg-white/10"
+              >
+                {muted ? <VolumeX size={19} /> : <Volume2 size={19} />}
+              </button>
+
+              <div className="flex items-center gap-1.5">
+                {episodes.length > 1 && (
+                  <button
+                    onClick={() => {
+                      setShowEpisodes(!showEpisodes)
+                      setShowSettings(false)
+                    }}
+                    className={`rounded-lg p-2 ${showEpisodes ? 'bg-[#F5C451] text-[#0A0A14]' : 'text-white hover:bg-white/10'}`}
+                    title="Chọn tập"
+                  >
+                    <ListVideo size={19} />
+                  </button>
+                )}
+                <button
+                  onClick={() => setSubEnabled(!subEnabled)}
+                  className={`rounded-lg p-2 ${subEnabled && subtitles.length > 0 ? 'text-[#F5C451]' : 'text-white/60'} hover:bg-white/10`}
+                  title="Phụ đề"
+                >
+                  <Subtitles size={19} />
+                </button>
+                <button
+                  onClick={() => {
+                    setShowSettings(!showSettings)
+                    setShowEpisodes(false)
+                  }}
+                  className={`rounded-lg p-2 ${showSettings ? 'bg-[#F5C451] text-[#0A0A14]' : 'text-white hover:bg-white/10'}`}
+                  title="Cài đặt"
+                >
+                  <Settings size={19} />
+                </button>
+                <button
+                  onClick={toggleFullscreen}
+                  className="rounded-lg p-2 text-white hover:bg-white/10"
+                  title="Toàn màn hình"
+                >
+                  {isFullscreen ? <Minimize size={19} /> : <Maximize size={19} />}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Compact Settings Popup */}
+      {showSettings && (
+        <div className="absolute bottom-20 right-4 z-30 w-60 space-y-2 rounded-2xl border border-white/15 bg-[#141724]/95 p-3 text-xs shadow-2xl">
+          <button
+            onClick={() => setSubBg(!subBg)}
+            className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-white/10"
+          >
+            <span>Nền đen phụ đề</span>
+            <span className="font-bold text-[#F5C451]">{subBg ? 'Bật' : 'Chỉ chữ'}</span>
+          </button>
+          <button
+            onClick={() =>
+              setSubColor((c) => (c === '#FFFFFF' ? '#F5C451' : c === '#F5C451' ? '#67E8F9' : '#FFFFFF'))
+            }
+            className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-white/10"
+          >
+            <span>Màu phụ đề</span>
+            <span className="font-bold text-[#F5C451]">
+              {subColor === '#FFFFFF' ? 'Trắng' : subColor === '#F5C451' ? 'Vàng' : 'Xanh'}
+            </span>
+          </button>
+          <button
+            onClick={() => setSubSize((s) => (s >= 26 ? 14 : s + 4))}
+            className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-white/10"
+          >
+            <span>Cỡ chữ phụ đề</span>
+            <span className="font-bold text-[#F5C451]">{subSize}px</span>
+          </button>
+          <button
+            onClick={() => {
+              const next = speed >= 2 ? 0.75 : speed + 0.25
+              setSpeed(next)
+              if (videoRef.current) videoRef.current.playbackRate = next
+            }}
+            className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-white/10"
+          >
+            <span>Tốc độ phát</span>
+            <span className="font-bold text-[#F5C451]">{speed}x</span>
+          </button>
+          <button
+            onClick={() => {
+              const next = !autoNext
+              setAutoNext(next)
+              setAutoNextEnabled(movie.slug, next)
+            }}
+            className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-white/10"
+          >
+            <span>Tự chuyển tập</span>
+            <span className="font-bold text-[#F5C451]">{autoNext ? 'Bật' : 'Tắt'}</span>
+          </button>
+          <button
+            onClick={() => setCinemaMode(!cinemaMode)}
+            className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-white/10"
+          >
+            <span>Chế độ Rạp phim</span>
+            <span className="font-bold text-[#F5C451]">{cinemaMode ? 'Bật' : 'Tắt'}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Episode Picker Drawer */}
+      {showEpisodes && (
+        <div className="absolute bottom-20 right-4 z-30 max-h-72 w-72 overflow-y-auto rounded-2xl border border-white/15 bg-[#141724]/95 p-3 shadow-2xl">
+          <p className="mb-2 text-xs font-bold text-white/70">Danh sách tập ({episodes.length})</p>
+          <div className="grid grid-cols-4 gap-1.5">
+            {episodes.map((ep, idx) => (
+              <button
+                key={ep.slug + idx}
+                onClick={() => {
+                  setEpIdx(idx)
+                  setShowEpisodes(false)
+                }}
+                className={`rounded-lg py-1.5 text-xs font-semibold ${
+                  idx === epIdx
+                    ? 'bg-[#F5C451] text-[#0A0A14]'
+                    : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                {ep.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,361 @@
+import type { EpisodeItem, EpisodeServer, MovieDetail, MovieItem, ResolvedStream, SubtitleTrack } from '../types/movie'
+
+export function proxyUrl(url: string, referer = ''): string {
+  const params = new URLSearchParams({ url })
+  if (referer) params.set('referer', referer)
+  return `/api/proxy?${params.toString()}`
+}
+
+async function fetchJson<T>(url: string, referer = ''): Promise<T> {
+  const res = await fetch(proxyUrl(url, referer))
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  return res.json() as Promise<T>
+}
+
+async function fetchText(url: string, referer = ''): Promise<string> {
+  const res = await fetch(proxyUrl(url, referer))
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  return res.text()
+}
+
+function fixImg(raw: unknown, prefix = ''): string {
+  if (typeof raw !== 'string' || !raw.trim()) return ''
+  const s = raw.trim()
+  if (s.startsWith('http://') || s.startsWith('https://')) return s
+  if (s.startsWith('//')) return `https:${s}`
+  if (prefix) return `${prefix.replace(/\/+$/, '')}/${s.replace(/^\/+/, '')}`
+  return s
+}
+
+function decodeHtml(text: string): string {
+  return text
+    .replace(/&#8211;/g, '–')
+    .replace(/&#8212;/g, '—')
+    .replace(/&#8217;/g, "'")
+    .replace(/&#038;|&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;/g, "'")
+    .trim()
+}
+
+// ── 1. VSMOV ──────────────────────────────────────────────────────────────
+export async function getVsmovList(type: string, page = 1): Promise<MovieItem[]> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = await fetchJson<any>(`https://vsmov.com/api/danh-sach/${type}?page=${page}`)
+    const items = data?.items || []
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return items.map((it: any): MovieItem => ({
+      name: String(it.name || ''),
+      originName: String(it.origin_name || ''),
+      slug: String(it.slug || ''),
+      posterUrl: fixImg(it.poster_url || it.thumb_url, 'https://vsmov.com'),
+      thumbUrl: fixImg(it.thumb_url || it.poster_url, 'https://vsmov.com'),
+      year: Number(it.year) || undefined,
+      quality: typeof it.quality === 'string' ? it.quality : 'HD',
+      lang: typeof it.lang === 'string' ? it.lang : '',
+      episodeCurrent: typeof it.episode_current === 'string' ? it.episode_current : '',
+      source: 'vsmov',
+    }))
+  } catch {
+    return []
+  }
+}
+
+export async function getVsmovCategory(slug: string, page = 1): Promise<MovieItem[]> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = await fetchJson<any>(`https://vsmov.com/api/the-loai/${slug}?page=${page}`)
+    const items = data?.items || []
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return items.map((it: any): MovieItem => ({
+      name: String(it.name || ''),
+      originName: String(it.origin_name || ''),
+      slug: String(it.slug || ''),
+      posterUrl: fixImg(it.poster_url || it.thumb_url, 'https://vsmov.com'),
+      thumbUrl: fixImg(it.thumb_url || it.poster_url, 'https://vsmov.com'),
+      year: Number(it.year) || undefined,
+      quality: typeof it.quality === 'string' ? it.quality : 'HD',
+      episodeCurrent: typeof it.episode_current === 'string' ? it.episode_current : '',
+      source: 'vsmov',
+    }))
+  } catch {
+    return []
+  }
+}
+
+export async function searchVsmov(keyword: string): Promise<MovieItem[]> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = await fetchJson<any>(`https://vsmov.com/api/tim-kiem?keyword=${encodeURIComponent(keyword)}&page=1`)
+    const items = data?.items || []
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return items.map((it: any): MovieItem => ({
+      name: String(it.name || ''),
+      originName: String(it.origin_name || ''),
+      slug: String(it.slug || ''),
+      posterUrl: fixImg(it.poster_url || it.thumb_url, 'https://vsmov.com'),
+      thumbUrl: fixImg(it.thumb_url || it.poster_url, 'https://vsmov.com'),
+      year: Number(it.year) || undefined,
+      quality: typeof it.quality === 'string' ? it.quality : 'HD',
+      episodeCurrent: typeof it.episode_current === 'string' ? it.episode_current : '',
+      source: 'vsmov',
+    }))
+  } catch {
+    return []
+  }
+}
+
+export async function getVsmovDetail(slug: string): Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = await fetchJson<any>(`https://vsmov.com/api/phim/${slug}`)
+    const m = data?.movie
+    if (!m) return { detail: null, servers: [] }
+    const detail: MovieDetail = {
+      name: String(m.name || slug),
+      originName: String(m.origin_name || ''),
+      slug: String(m.slug || slug),
+      content: String(m.content || '').replace(/<[^>]+>/g, ''),
+      posterUrl: fixImg(m.poster_url || m.thumb_url, 'https://vsmov.com'),
+      thumbUrl: fixImg(m.thumb_url || m.poster_url, 'https://vsmov.com'),
+      year: Number(m.year) || undefined,
+      quality: typeof m.quality === 'string' ? m.quality : 'HD',
+      lang: typeof m.lang === 'string' ? m.lang : 'Vietsub',
+      time: typeof m.time === 'string' ? m.time : '',
+      episodeCurrent: typeof m.episode_current === 'string' ? m.episode_current : '',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      categories: Array.isArray(m.category) ? m.category.map((c: any) => String(c.name || '')).filter(Boolean) : [],
+      source: 'vsmov',
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const servers: EpisodeServer[] = (data?.episodes || []).map((sv: any) => ({
+      serverName: String(sv.server_name || 'VSMOV'),
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      serverData: (sv.server_data || []).map((ep: any): EpisodeItem => ({
+        name: String(ep.name || 'Full'),
+        slug: String(ep.slug || 'full'),
+        linkEmbed: String(ep.link_embed || ''),
+        linkM3u8: String(ep.link_m3u8 || ''),
+      })),
+    }))
+    return { detail, servers }
+  } catch {
+    return { detail: null, servers: [] }
+  }
+}
+
+// ── 2. CineStream (PhimAPI / KKPhim) ─────────────────────────────────────
+export async function getPhimApiLatest(page = 1): Promise<MovieItem[]> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = await fetchJson<any>(`https://phimapi.com/danh-sach/phim-moi-cap-nhat?page=${page}`)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (data?.items || []).map((it: any): MovieItem => ({
+      name: String(it.name || ''),
+      originName: String(it.origin_name || ''),
+      slug: String(it.slug || ''),
+      posterUrl: fixImg(it.poster_url || it.thumb_url, 'https://phimimg.com'),
+      thumbUrl: fixImg(it.thumb_url || it.poster_url, 'https://phimimg.com'),
+      year: Number(it.year) || undefined,
+      quality: 'HD',
+      source: 'phimapi',
+    }))
+  } catch {
+    return []
+  }
+}
+
+export async function searchPhimApi(keyword: string): Promise<MovieItem[]> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = await fetchJson<any>(`https://phimapi.com/v1/api/tim-kiem?keyword=${encodeURIComponent(keyword)}&limit=20`)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (data?.data?.items || []).map((it: any): MovieItem => ({
+      name: String(it.name || ''),
+      originName: String(it.origin_name || ''),
+      slug: String(it.slug || ''),
+      posterUrl: fixImg(it.poster_url || it.thumb_url, 'https://phimimg.com'),
+      thumbUrl: fixImg(it.thumb_url || it.poster_url, 'https://phimimg.com'),
+      year: Number(it.year) || undefined,
+      quality: String(it.quality || 'HD'),
+      episodeCurrent: String(it.episode_current || ''),
+      source: 'phimapi',
+    }))
+  } catch {
+    return []
+  }
+}
+
+export async function getPhimApiDetail(slug: string): Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = await fetchJson<any>(`https://phimapi.com/phim/${slug}`)
+    const m = data?.movie
+    if (!m) return { detail: null, servers: [] }
+    const detail: MovieDetail = {
+      name: String(m.name || slug),
+      originName: String(m.origin_name || ''),
+      slug: String(m.slug || slug),
+      content: String(m.content || '').replace(/<[^>]+>/g, ''),
+      posterUrl: fixImg(m.poster_url || m.thumb_url, 'https://phimimg.com'),
+      thumbUrl: fixImg(m.thumb_url || m.poster_url, 'https://phimimg.com'),
+      year: Number(m.year) || undefined,
+      quality: String(m.quality || 'HD'),
+      lang: String(m.lang || 'Vietsub'),
+      time: String(m.time || ''),
+      episodeCurrent: String(m.episode_current || ''),
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      categories: Array.isArray(m.category) ? m.category.map((c: any) => String(c.name || '')).filter(Boolean) : [],
+      source: 'phimapi',
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const servers: EpisodeServer[] = (data?.episodes || []).map((sv: any) => ({
+      serverName: String(sv.server_name || 'CineStream'),
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      serverData: (sv.server_data || []).map((ep: any): EpisodeItem => ({
+        name: String(ep.name || 'Full'),
+        slug: String(ep.slug || 'full'),
+        linkEmbed: String(ep.link_embed || ''),
+        linkM3u8: String(ep.link_m3u8 || ''),
+      })),
+    }))
+    return { detail, servers }
+  } catch {
+    return { detail: null, servers: [] }
+  }
+}
+
+// ── 3. MotPhim (motphime.com) ────────────────────────────────────────────
+function parseMotphimCards(html: string, limit = 16): MovieItem[] {
+  const seen = new Set<string>()
+  const out: MovieItem[] = []
+  const rx = /href="https?:\/\/[^"]*\/phim\/([a-z0-9-]+)\/?"[^>]*title="([^"]{2,150})"[\s\S]{0,600}?(?:data-original|src)="([^"]+\.(?:webp|jpg|jpeg|png)[^"]*)"/gi
+  let m: RegExpExecArray | null
+  while ((m = rx.exec(html)) !== null && out.length < limit) {
+    const slug = m[1].trim()
+    if (!slug || seen.has(slug)) continue
+    seen.add(slug)
+    const img = fixImg(m[3], 'https://motphime.com')
+    out.push({
+      name: decodeHtml(m[2]),
+      slug,
+      posterUrl: img,
+      thumbUrl: img,
+      quality: 'HD',
+      source: 'motphim',
+    })
+  }
+  return out
+}
+
+export async function searchMotphim(keyword: string): Promise<MovieItem[]> {
+  try {
+    const html = await fetchText(`https://motphime.com/?s=${encodeURIComponent(keyword)}`, 'https://motphime.com/')
+    return parseMotphimCards(html, 20)
+  } catch {
+    return []
+  }
+}
+
+export async function getMotphimDetail(slug: string): Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }> {
+  try {
+    const html = await fetchText(`https://motphime.com/phim/${slug}/`, 'https://motphime.com/')
+    const title = decodeHtml(html.match(/<meta property="og:title" content="([^"]+)"/)?.[1] || slug)
+      .split(' - Motphim')[0]
+      .split(' | ')[0]
+    const desc = decodeHtml(html.match(/<meta property="og:description" content="([^"]+)"/)?.[1] || '')
+    const poster = fixImg(html.match(/<meta property="og:image" content="([^"]+)"/)?.[1] || '', 'https://motphime.com')
+
+    const serverMap = new Map<string, EpisodeItem[]>()
+    const seen = new Set<string>()
+    const extractEps = (src: string) => {
+      const rx = new RegExp(`href="(https?://[^"]*/xem-phim/${slug}/([^"/]+)/?)"[^>]*>([\\s\\S]{1,120}?)</a>`, 'gi')
+      let m: RegExpExecArray | null
+      while ((m = rx.exec(src)) !== null) {
+        const watchUrl = m[1].trim()
+        const epSlug = m[2].trim()
+        const label = decodeHtml(m[3].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+        if (!watchUrl || seen.has(watchUrl) || /^xem\s+(phim|ngay)$/i.test(label)) continue
+        seen.add(watchUrl)
+        const svIdx = epSlug.match(/-sv-(\d+)$/)?.[1] || '0'
+        const svName = svIdx === '0' ? 'MotPhim Vietsub' : svIdx === '1' ? 'MotPhim Thuyết Minh' : `MotPhim #${Number(svIdx) + 1}`
+        const list = serverMap.get(svName) || []
+        list.push({ name: label || epSlug, slug: epSlug, linkEmbed: watchUrl, linkM3u8: '' })
+        serverMap.set(svName, list)
+      }
+    }
+    extractEps(html)
+
+    const firstWatch = html.match(new RegExp(`href="(https?://[^"]*/xem-phim/${slug}/[^"]+)"`))?.[1]
+    const total = Array.from(serverMap.values()).reduce((s, a) => s + a.length, 0)
+    if (firstWatch && total <= 1) {
+      const watchHtml = await fetchText(firstWatch, `https://motphime.com/phim/${slug}/`)
+      extractEps(watchHtml)
+    }
+
+    const servers: EpisodeServer[] = Array.from(serverMap.entries()).map(([serverName, serverData]) => ({
+      serverName,
+      serverData,
+    }))
+
+    return {
+      detail: {
+        name: title,
+        slug,
+        content: desc,
+        posterUrl: poster,
+        thumbUrl: poster,
+        quality: 'HD',
+        lang: 'Vietsub',
+        categories: [],
+        source: 'motphim',
+      },
+      servers,
+    }
+  } catch {
+    return { detail: null, servers: [] }
+  }
+}
+
+// ── Stream Resolver (Direct .m3u8 + MotPhim watch page + Subtitles) ──────
+export async function resolveEpisodeStream(episode: EpisodeItem): Promise<ResolvedStream> {
+  if (episode.linkM3u8) {
+    return {
+      m3u8Url: episode.linkM3u8,
+      embedUrl: episode.linkEmbed || episode.linkM3u8,
+      referer: 'https://vsmov.com/',
+      subtitles: [],
+    }
+  }
+  const embed = episode.linkEmbed || ''
+  if (embed.includes('/xem-phim/')) {
+    try {
+      const html = await fetchText(embed, 'https://motphime.com/')
+      const m3u8s = Array.from(html.matchAll(/data-link="(https?:\/\/[^"]+\.m3u8[^"]*)"/g)).map((m) => m[1])
+      const m3u8 = m3u8s.find((u) => !u.includes('streamvsmov')) || m3u8s[0] || null
+      const subUrl = html.match(/data-subtitle="(https?:\/\/[^"]+)"/)?.[1]
+      const subtitles: SubtitleTrack[] = subUrl ? [{ name: 'Tiếng Việt', url: subUrl, code: 'vi' }] : []
+      return { m3u8Url: m3u8, embedUrl: embed, referer: 'https://motphime.com/', subtitles }
+    } catch {
+      return { m3u8Url: null, embedUrl: embed, referer: 'https://motphime.com/', subtitles: [] }
+    }
+  }
+  // Try extracting .m3u8 from embed HTML (e.g. VSMOV player page)
+  if (embed) {
+    try {
+      const html = await fetchText(embed, new URL(embed).origin + '/')
+      const m3u8 = html.match(/https?:\/\/[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*/)?.[0] || null
+      const vtts = Array.from(html.matchAll(/https?:\/\/[^"'\s<>\\]+\.vtt[^"'\s<>\\]*/g)).map((m) => m[0])
+      const subtitles: SubtitleTrack[] = Array.from(new Set(vtts)).map((u, idx) => ({
+        name: u.includes('vi') ? 'Tiếng Việt' : u.includes('en') ? 'English' : `Phụ đề #${idx + 1}`,
+        url: u,
+        code: u.includes('en') ? 'en' : 'vi',
+      }))
+      return { m3u8Url: m3u8, embedUrl: embed, referer: new URL(embed).origin + '/', subtitles }
+    } catch {
+      return { m3u8Url: null, embedUrl: embed, referer: '', subtitles: [] }
+    }
+  }
+  return { m3u8Url: null, embedUrl: '', referer: '', subtitles: [] }
+}

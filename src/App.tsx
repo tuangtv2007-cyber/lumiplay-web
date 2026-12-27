@@ -177,7 +177,7 @@ export function App() {
   // Home state
   const [heroMovies, setHeroMovies] = useState<MovieItem[]>([])
   const [heroIdx, setHeroIdx] = useState(0)
-  const [homeSections, setHomeSections] = useState<{ title: string; items: MovieItem[] }[]>([])
+  const [homeSections, setHomeSections] = useState<{ title: string; cat: string; items: MovieItem[] }[]>([])
   const [homeLoading, setHomeLoading] = useState(true)
 
   // Browse state (synced with ?cat=...&page=...)
@@ -311,11 +311,11 @@ export function App() {
       })
       setHeroMovies(mergedLatest.slice(0, 6))
       setHomeSections([
-        { title: 'Mới Cập Nhật', items: mergedLatest.slice(0, 14) },
-        { title: 'Đang Thịnh Hành', items: trending.slice(0, 14) },
-        { title: 'Phim Bộ Tuyển Chọn', items: series.slice(0, 14) },
-        { title: 'Phim Lẻ Đặc Sắc', items: movies.slice(0, 14) },
-        { title: 'Hoạt Hình & Anime', items: anime.slice(0, 14) },
+        { title: 'Mới Cập Nhật', cat: 'phim-moi-cap-nhhat', items: mergedLatest.slice(0, 14) },
+        { title: 'Đang Thịnh Hành', cat: 'thinh-hanh', items: trending.slice(0, 14) },
+        { title: 'Phim Bộ Tuyển Chọn', cat: 'phim-bo', items: series.slice(0, 14) },
+        { title: 'Phim Lẻ Đặc Sắc', cat: 'phim-le', items: movies.slice(0, 14) },
+        { title: 'Hoạt Hình & Anime', cat: 'hoat-hinh', items: anime.slice(0, 14) },
       ])
       setHomeLoading(false)
     })
@@ -696,7 +696,12 @@ export function App() {
                     title={sec.title}
                     items={sec.items}
                     onSelect={openMovie}
-                    onSeeAll={() => goTab('browse')}
+                    onSeeAll={() => {
+                      setBrowseCat(sec.cat)
+                      setBrowsePage(1)
+                      setTab('browse')
+                      navigateUrl(`/kham-pha?cat=${sec.cat}&page=1`)
+                    }}
                   />
                 ))}
               </div>

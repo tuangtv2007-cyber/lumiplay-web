@@ -64,6 +64,55 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
 
+    // Dynamic /sitemap.xml including live movie detail URLs for SEO
+    if (url.pathname === '/sitemap.xml') {
+      const today = new Date().toISOString().slice(0, 10)
+      const staticUrls = [
+        'https://lumiplay.cv/',
+        'https://lumiplay.cv/kham-pha',
+        'https://lumiplay.cv/kham-pha?cat=thinh-hanh&page=1',
+        'https://lumiplay.cv/kham-pha?cat=phim-le&page=1',
+        'https://lumiplay.cv/kham-pha?cat=phim-bo&page=1',
+        'https://lumiplay.cv/kham-pha?cat=hoat-hinh&genre=hoat-hinh&page=1',
+        'https://lumiplay.cv/kham-pha?cat=hanh-dong&genre=hanh-dong&page=1',
+        'https://lumiplay.cv/tim-kiem',
+      ]
+      const movieSlugs = new Set<string>()
+      try {
+        const pages = await Promise.allSettled([
+          fetch('https://vsmov.com/api/danh-sach/phim-moi-cap-nhat?page=1', { cf: { cacheTtl: 3600, cacheEverything: true } } as RequestInit).then((r) => r.json()),
+          fetch('https://vsmov.com/api/danh-sach/phim-moi-cap-nhat?page=2', { cf: { cacheTtl: 3600, cacheEverything: true } } as RequestInit).then((r) => r.json()),
+          fetch('https://vsmov.com/api/danh-sach/thinh-hanh?page=1', { cf: { cacheTtl: 3600, cacheEverything: true } } as RequestInit).then((r) => r.json()),
+          fetch('https://phimapi.com/danh-sach/phim-moi-cap-nhat?page=1', { cf: { cacheTtl: 3600, cacheEverything: true } } as RequestInit).then((r) => r.json()),
+        ])
+        for (const p of pages) {
+          if (p.status === 'fulfilled') {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const items = (p.value as any)?.items || []
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            for (const it of items) {
+              if (it?.slug) movieSlugs.add(String(it.slug))
+            }
+          }
+        }
+      } catch {
+        // Fallback to static URLs only
+      }
+      const xmlItems = [
+        ...staticUrls.map((u) => `  <url><loc>${u}</loc><lastmod>${today}</lastmod><changefreq>daily</changefreq></url>`),
+        ...Array.from(movieSlugs).map(
+          (slug) => `  <url><loc>https://lumiplay.cv/phim/${encodeURIComponent(slug)}</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq></url>`
+        ),
+      ].join('\n')
+      const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${xmlItems}\n</urlset>`
+      return new Response(xml, {
+        headers: {
+          'Content-Type': 'application/xml; charset=utf-8',
+          'Cache-Control': 'public, max-age=3600',
+        },
+      })
+    }
+
     if (url.pathname === '/api/proxy') {
       if (request.method === 'OPTIONS') {
         return new Response(null, {

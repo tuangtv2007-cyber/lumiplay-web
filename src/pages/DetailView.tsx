@@ -6,7 +6,9 @@ import {
   getMotphimDetail,
   getNguoncDetail,
   getPhimApiDetail,
+  getVsmovCategory,
   getVsmovDetail,
+  getVsmovList,
   searchCobephim,
   searchMephim,
   searchMotphim,
@@ -15,12 +17,14 @@ import {
   searchVsmov,
 } from '../api/movieSources'
 import { isFavorite, loadHistory, toggleFavorite } from '../store/localStore'
+import { MovieCard } from '../components/MovieCard'
 import type { EpisodeServer, MovieDetail, MovieItem } from '../types/movie'
 import { updatePageMeta } from '../utils/movieUtils'
 
 interface Props {
   movie: MovieItem
   onBack: () => void
+  onSelectMovie?: (movie: MovieItem) => void
   onPlay: (detail: MovieDetail, servers: EpisodeServer[], serverIdx: number, epIdx: number, posSec: number) => void
 }
 
@@ -73,9 +77,11 @@ function pickBestMatch(list: MovieItem[], targetName: string, targetOrigin: stri
   return bestScore >= 40 ? best : list[0]
 }
 
-export function DetailView({ movie, onBack, onPlay }: Props) {
+export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
   const cached = sourceCache.get(movie.slug)
   const [detail, setDetail] = useState<MovieDetail | null>(null)
+  const [relatedMovies, setRelatedMovies] = useState<MovieItem[]>([])
+  const [expandDesc, setExpandDesc] = useState(false)
   const [activeSource, setActiveSource] = useState<MovieItem['source']>(movie.source)
   const [vsmovServers, setVsmovServers] = useState<EpisodeServer[]>(cached?.vsmov || [])
   const [phimapiServers, setPhimapiServers] = useState<EpisodeServer[]>(cached?.phimapi || [])
@@ -222,6 +228,38 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
     }
   }, [movie.slug, movie.source])
 
+  // Load related movies by first category (or trending fallback)
+  useEffect(() => {
+    let cancelled = false
+    const rawCat = detail?.categories?.[0] || ''
+    const catSlug = rawCat
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+    const loader = catSlug ? getVsmovCategory(catSlug, 1) : getVsmovList('thinh-hanh', 1)
+    loader
+      .then((list) => {
+        if (cancelled) return
+        const filtered = list.filter((m) => m.slug !== movie.slug).slice(0, 12)
+        if (filtered.length > 0) {
+          setRelatedMovies(filtered)
+        } else {
+          getVsmovList('thinh-hanh', 1)
+            .then((fallback) => {
+              if (!cancelled) setRelatedMovies(fallback.filter((m) => m.slug !== movie.slug).slice(0, 12))
+            })
+            .catch(() => {})
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [movie.slug, detail?.categories?.[0]])
+
   const servers =
     activeSource === 'phimapi'
       ? phimapiServers
@@ -278,10 +316,16 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
           </div>
 
           <div className="flex flex-wrap gap-2 text-xs">
-            {d.year && <span className="rounded-lg bg-white/10 px-2.5 py-1">{d.year}</span>}
+            {d.year && d.year >= 1900 && d.year <= new Date().getFullYear() + 1 && (
+              <span className="rounded-lg bg-white/10 px-2.5 py-1">{d.year}</span>
+            )}
             {d.quality && <span className="rounded-lg bg-white/10 px-2.5 py-1">{d.quality}</span>}
             {d.lang && <span className="rounded-lg bg-white/10 px-2.5 py-1">{d.lang}</span>}
-            {d.episodeCurrent && <span className="rounded-lg bg-white/10 px-2.5 py-1">{d.episodeCurrent}</span>}
+            {currentEps.length > 1 ? (
+              <span className="rounded-lg bg-white/10 px-2.5 py-1">Hiện có {currentEps.length} tập</span>
+            ) : d.episodeCurrent ? (
+              <span className="rounded-lg bg-white/10 px-2.5 py-1">{d.episodeCurrent}</span>
+            ) : null}
           </div>
 
           <div className="flex flex-wrap gap-3">
@@ -294,7 +338,9 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
               className="inline-flex items-center gap-2 rounded-xl bg-[#F5C451] px-6 py-3 text-sm font-bold text-[#0A0A14] shadow-lg transition hover:brightness-110 disabled:opacity-40"
             >
               <Play size={18} fill="currentColor" />
-              {saved ? `Tiếp tục Tập ${saved.episodeName}` : 'Xem Ngay'}
+              {saved
+                ? `Tiếp tục ${/^tập\s+/i.test(saved.episodeName || '') ? saved.episodeName : `Tập ${saved.episodeName}`}`
+                : 'Xem Ngay'}
             </button>
             <button
               onClick={() => setFav(toggleFavorite(movie))}
@@ -309,7 +355,21 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
             </button>
           </div>
 
-          {d.content && <p className="text-sm leading-relaxed text-white/75">{d.content}</p>}
+          {d.content && (
+            <div className="space-y-1">
+              <p className={`text-sm leading-relaxed text-white/75 ${expandDesc ? '' : 'line-clamp-4'}`}>
+                {d.content}
+              </p>
+              {d.content.length > 220 && (
+                <button
+                  onClick={() => setExpandDesc((v) => !v)}
+                  className="text-xs font-semibold text-[#F5C451] hover:underline"
+                >
+                  {expandDesc ? 'Thu gọn' : 'Xem thêm...'}
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Multi-source switcher */}
           <div className="space-y-2 pt-2">
@@ -456,6 +516,20 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
           )}
         </div>
       </div>
+
+      {/* Related Movies Section */}
+      {relatedMovies.length > 0 && onSelectMovie && (
+        <div className="mt-10 space-y-4 border-t border-white/10 pt-8">
+          <h2 className="border-l-4 border-[#F5C451] pl-3 text-base font-bold text-white sm:text-lg">
+            Phim Liên Quan
+          </h2>
+          <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+            {relatedMovies.map((rm) => (
+              <MovieCard key={rm.source + rm.slug} movie={rm} onClick={onSelectMovie} />
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

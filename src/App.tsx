@@ -355,7 +355,7 @@ export function App() {
   // Search state (synced with ?q=...)
   const [query, setQuery] = useState(initialParams.get('q') || '')
   const [searchResults, setSearchResults] = useState<MovieItem[]>([])
-  const [searching, setSearching] = useState(false)
+  const [searching, setSearching] = useState(() => Boolean((initialParams.get('q') || '').trim()))
   const [searchError, setSearchError] = useState<string | null>(null)
   const [searchRetryNonce, setSearchRetryNonce] = useState(0)
 
@@ -515,15 +515,19 @@ export function App() {
       getVsmovList('thinh-hanh', 1),
       getVsmovList('phim-bo', 1),
       getVsmovList('phim-le', 1),
+      getVsmovList('phim-le', 2),
       getVsmovCategory('hoat-hinh', 1),
       getVsmovCategory('hoat-hinh', 2),
-    ]).then(([latest, phimapi, trending, series, movies, anime1, anime2]) => {
+    ]).then(([latest, phimapi, trending, series, movies1, movies2, anime1, anime2]) => {
       if (cancelled) return
       const cleanLatest = dedupeMovies([...latest, ...phimapi]).filter((m) => !isUnreleasedMovie(m))
       const cleanTrending = dedupeMovies(trending).filter((m) => !isUnreleasedMovie(m))
       const cleanSeries = dedupeMovies(series).filter((m) => !isUnreleasedMovie(m))
-      const cleanMovies = dedupeMovies(movies).filter((m) => !isUnreleasedMovie(m))
       const cleanAnime = dedupeMovies([...anime1, ...anime2]).filter((m) => !isUnreleasedMovie(m))
+      const animeKeySet = new Set(cleanAnime.map((a) => normalizeCompactKey(a.originName || a.name)))
+      // Keep Phim Lẻ Đặc Sắc diverse (exclude cartoons/animation that belong in Hoạt Hình & Anime)
+      const cleanMovies = dedupeMovies([...movies1, ...movies2])
+        .filter((m) => !isUnreleasedMovie(m) && !animeKeySet.has(normalizeCompactKey(m.originName || m.name)))
 
       // Keep Hero Banner & every Home section strictly distinct (0 cross-section duplicates)
       const usedKeys = new Set<string>()
@@ -811,6 +815,7 @@ export function App() {
           <DetailView
             movie={selectedMovie}
             onBack={goBackStep}
+            onSelectMovie={openMovie}
             onPlay={openPlayer}
           />
         ) : tab === 'home' ? (

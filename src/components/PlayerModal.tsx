@@ -206,20 +206,35 @@ export function PlayerModal({
         const video = videoRef.current
         if (!video) return
         if (!resolved.m3u8Url) {
-          if (resolved.embedUrl) {
-            setFallbackEmbed(resolved.embedUrl)
+          const emb = resolved.embedUrl || ''
+          const isAdEmbed = /streamc\.|embedc\.|nguonc\./i.test(emb)
+          if (emb && !isAdEmbed) {
+            setFallbackEmbed(emb)
             setLoading(false)
             return
           }
-          setError('Không tìm thấy luồng video cho tập này. Hãy thử đổi nguồn phim khác.')
+          // Block ad-bearing embed iframes (e.g. VSbet gambling ads in NguonC) and auto-fallback to clean source if available
+          const cleanAlt = sourceList.find((s) => s.id !== activeSource && s.id !== 'nguonc' && s.svs.length > 0)
+          if (isAdEmbed && cleanAlt) {
+            handleQuickSwitchSource(cleanAlt.id, cleanAlt.svs)
+            setHudToast(`Đã bỏ qua quảng cáo nguồn ngoài → chuyển sang ${cleanAlt.label} sạch`)
+            return
+          }
+          setError(
+            isAdEmbed
+              ? 'Nguồn này chứa quảng cáo cá cược nên đã bị chặn. Vui lòng chọn nguồn sạch (N1, N2, N4) ở góc trên.'
+              : 'Không tìm thấy luồng video cho tập này. Hãy thử đổi nguồn phim khác.'
+          )
           setLoading(false)
           return
         }
 
         const streamUrl = resolved.m3u8Url
+        const targetSec = resumeAtSecRef.current > 3 ? resumeAtSecRef.current : 0
         if (Hls.isSupported()) {
           hls = new Hls({
             loader: PngStrippingLoader as unknown as typeof Hls.DefaultConfig.loader,
+            startPosition: targetSec > 0 ? targetSec : -1,
             maxBufferLength: 60,
             maxMaxBufferLength: 120,
             backBufferLength: 30,
@@ -233,17 +248,23 @@ export function PlayerModal({
           hlsRef.current = hls
           hls.loadSource(streamUrl)
           hls.attachMedia(video)
-          hls.on(Hls.Events.MANIFEST_PARSED, () => {
-            const targetSec = resumeAtSecRef.current
-            if (targetSec > 3) {
-              video.currentTime = targetSec
-              resumeAtSecRef.current = 0
+          const applySeek = () => {
+            if (resumeAtSecRef.current > 3) {
+              const t = resumeAtSecRef.current
+              video.currentTime = t
+              if (Math.abs(video.currentTime - t) < 3) {
+                resumeAtSecRef.current = 0
+              }
             }
+          }
+          hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            applySeek()
             video.volume = volume
             video.muted = muted
             video.play().catch(() => {})
             setLoading(false)
           })
+          video.addEventListener('canplay', applySeek, { once: true })
           hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, (_e, data) => {
             if (data.subtitleTracks.length > 0 && hls) {
               hls.subtitleTrack = 0
@@ -267,8 +288,9 @@ export function PlayerModal({
           video.addEventListener(
             'loadedmetadata',
             () => {
-              if (initialPositionSec > 5 && epIdx === initialEpisodeIndex) {
-                video.currentTime = initialPositionSec
+              if (resumeAtSecRef.current > 3) {
+                video.currentTime = resumeAtSecRef.current
+                resumeAtSecRef.current = 0
               }
               video.play().catch(() => {})
               setLoading(false)
@@ -289,7 +311,7 @@ export function PlayerModal({
       hls?.destroy()
       hlsRef.current = null
     }
-  }, [currentEp?.slug, serverIdx])
+  }, [currentEp?.slug, serverIdx, activeSource])
 
   // Keyboard shortcuts for PC
   useEffect(() => {
@@ -432,9 +454,13 @@ export function PlayerModal({
         </div>
       )}
 
-      {/* Custom Subtitle Overlay */}
+      {/* Custom Subtitle Overlay — lifted above bottom bar when controls visible */}
       {activeCue && (
-        <div className="pointer-events-none absolute bottom-20 left-1/2 z-20 max-w-[85%] -translate-x-1/2 text-center">
+        <div
+          className={`pointer-events-none absolute left-1/2 z-20 max-w-[85%] -translate-x-1/2 text-center transition-all duration-200 ${
+            showControls ? 'bottom-28 sm:bottom-32' : 'bottom-8 sm:bottom-10'
+          }`}
+        >
           <span
             style={{
               color: subColor,
@@ -508,7 +534,8 @@ export function PlayerModal({
               <div className="min-w-0">
                 <h2 className="truncate text-sm font-bold text-white sm:text-base">{movie.name}</h2>
                 <p className="text-xs text-[#F5C451]">
-                  Tập {currentEp?.name} • {activeServers[serverIdx]?.serverName} •{' '}
+                  {/^tập\s+/i.test(currentEp?.name || '') ? currentEp?.name : `Tập ${currentEp?.name}`} •{' '}
+                  {activeServers[serverIdx]?.serverName} •{' '}
                   {activeSource === 'vsmov'
                     ? 'N1'
                     : activeSource === 'phimapi'

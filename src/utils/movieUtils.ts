@@ -45,45 +45,49 @@ export function isUnreleasedMovie(m: MovieItem): boolean {
   return false
 }
 
+function cleanTitleForDedupe(s: string): string {
+  return normalizeVi(
+    s
+      .replace(/\(\s*(?:19|20)\d{2}\s*\)/g, ' ')
+      .replace(/\b(?:full|hd|4k|cam|vietsub|thuyet minh|long tieng|phien ban dac biet|special edition|extended|director s cut)\b/gi, ' ')
+  ).replace(/\s+/g, '')
+}
+
 /**
- * Deduplicate movies by (originName + year), (name + year), or (source + slug).
- * Keeps the highest-quality entry (with poster, metadata, and preferred source).
+ * Deduplicate movies strongly across sources so the same movie (e.g. Full vs HD, or with/without year)
+ * only appears ONCE, keeping the highest-quality entry (valid poster, metadata, and preferred source).
  */
 export function dedupeMovies(items: MovieItem[]): MovieItem[] {
   const byKey = new Map<string, MovieItem>()
   const order: string[] = []
 
   for (const m of items) {
-    const nameKey = normalizeCompactKey(m.name || '')
+    const nameKey = cleanTitleForDedupe(m.name || '')
     if (!nameKey) continue
-    const originKey = normalizeCompactKey(m.originName || '')
-    const yearPart = m.year ? String(m.year) : ''
+    const originKey = cleanTitleForDedupe(m.originName || '')
+    const slugKey = normalizeCompactKey((m.slug || '').replace(/-(?:19|20)\d{2}$/, ''))
 
-    // Primary canonical key: prefer originName+year if available, else name+year
-    const primaryKey = originKey
-      ? `o:${originKey}:${yearPart}`
-      : `n:${nameKey}:${yearPart}`
-    const fallbackKey = `n:${nameKey}:${yearPart}`
+    const keys = [
+      originKey ? `o:${originKey}` : '',
+      `n:${nameKey}`,
+      slugKey ? `s:${slugKey}` : '',
+    ].filter(Boolean)
 
-    const existingKey = byKey.has(primaryKey)
-      ? primaryKey
-      : byKey.has(fallbackKey)
-        ? fallbackKey
-        : null
+    const existingKey = keys.find((k) => byKey.has(k)) || null
 
     if (!existingKey) {
-      byKey.set(primaryKey, m)
-      if (fallbackKey !== primaryKey) {
-        // Also index by Vietnamese name+year so different sources with/without originName merge
-        byKey.set(fallbackKey, m)
-      }
-      order.push(primaryKey)
+      const canonical = keys[0]
+      for (const k of keys) byKey.set(k, m)
+      order.push(canonical)
     } else {
       const prev = byKey.get(existingKey)!
       if (scoreMovie(m) > scoreMovie(prev)) {
+        for (const k of keys) byKey.set(k, m)
         byKey.set(existingKey, m)
-        byKey.set(primaryKey, m)
-        byKey.set(fallbackKey, m)
+      } else {
+        for (const k of keys) {
+          if (!byKey.has(k)) byKey.set(k, prev)
+        }
       }
     }
   }

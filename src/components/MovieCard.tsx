@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Film, Play } from 'lucide-react'
+import { Play } from 'lucide-react'
 import type { MovieItem } from '../types/movie'
 
 interface Props {
@@ -14,10 +14,12 @@ export function MovieCard({ movie, onClick, compact, priority = false }: Props) 
   const [imgSrc, setImgSrc] = useState(initialSrc)
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(!initialSrc)
+  const retriedRef = useRef(false)
   const imgRef = useRef<HTMLImageElement>(null)
 
   useEffect(() => {
     const next = movie.posterUrl || movie.thumbUrl || ''
+    retriedRef.current = false
     setImgSrc(next)
     setFailed(!next)
     if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
@@ -27,17 +29,9 @@ export function MovieCard({ movie, onClick, compact, priority = false }: Props) 
     }
   }, [movie.slug, movie.posterUrl, movie.thumbUrl])
 
-  useEffect(() => {
-    if (loaded || failed || !imgSrc) return
-    const t = window.setTimeout(() => {
-      if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
-        setLoaded(true)
-      } else {
-        setFailed(true)
-      }
-    }, 6000)
-    return () => window.clearTimeout(t)
-  }, [imgSrc, loaded, failed])
+  const badgeText = /trailer|sắp chiếu/i.test(movie.episodeCurrent || '')
+    ? 'Sắp chiếu'
+    : movie.episodeCurrent || movie.quality
 
   return (
     <button
@@ -46,9 +40,9 @@ export function MovieCard({ movie, onClick, compact, priority = false }: Props) 
     >
       <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#181D2E] ring-1 ring-white/10 transition-all duration-300 ease-out will-change-transform group-hover:-translate-y-1.5 group-hover:shadow-[0_14px_30px_-8px_rgba(245,196,81,0.28)] group-hover:ring-[#F5C451]/80">
         {!loaded && !failed && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 animate-pulse bg-gradient-to-br from-[#232940] via-[#181D2E] to-[#232940]">
-            <Film size={24} className="text-white/25" />
-            <div className="h-2 w-16 rounded-full bg-white/10" />
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#232940] via-[#181D2E] to-[#232940] p-3 text-center">
+            <img src="/icon-512.png" alt="" className="h-7 w-7 rounded-lg opacity-35" />
+            <span className="line-clamp-2 text-[10px] font-medium text-white/35">{movie.name}</span>
           </div>
         )}
         {imgSrc && !failed ? (
@@ -56,7 +50,7 @@ export function MovieCard({ movie, onClick, compact, priority = false }: Props) 
             ref={imgRef}
             src={imgSrc}
             alt={movie.name}
-            loading="eager"
+            loading={priority ? 'eager' : 'lazy'}
             fetchPriority={priority ? 'high' : 'auto'}
             decoding="async"
             onLoad={() => setLoaded(true)}
@@ -65,13 +59,15 @@ export function MovieCard({ movie, onClick, compact, priority = false }: Props) 
                 setImgSrc(movie.thumbUrl)
               } else if (imgSrc && !imgSrc.startsWith('/api/proxy')) {
                 setImgSrc(`/api/proxy?url=${encodeURIComponent(imgSrc)}&referer=${encodeURIComponent('https://vsmov.com/')}`)
+              } else if (!retriedRef.current) {
+                retriedRef.current = true
+                const retrySrc = imgSrc
+                window.setTimeout(() => setImgSrc(`${retrySrc}${retrySrc.includes('?') ? '&' : '?'}r=1`), 1500)
               } else {
                 setFailed(true)
               }
             }}
-            className={`h-full w-full object-cover transition-all duration-500 group-hover:scale-105 ${
-              loaded ? 'opacity-100' : 'opacity-0'
-            }`}
+            className="relative z-[1] h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
           />
         ) : (
           <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#1C2136] to-[#0E1220] p-3 text-center">
@@ -81,16 +77,22 @@ export function MovieCard({ movie, onClick, compact, priority = false }: Props) 
         )}
 
         {/* Cinematic vignette + Hover Play pill */}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent opacity-75 transition-opacity duration-300 group-hover:opacity-95" />
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-all duration-300 group-hover:opacity-100">
+        <div className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-t from-black/85 via-black/15 to-transparent opacity-75 transition-opacity duration-300 group-hover:opacity-95" />
+        <div className="pointer-events-none absolute inset-0 z-[3] flex items-center justify-center opacity-0 transition-all duration-300 group-hover:opacity-100">
           <div className="flex h-11 w-11 scale-90 items-center justify-center rounded-full bg-[#F5C451] text-[#0A0A14] shadow-xl transition-transform duration-300 group-hover:scale-100">
             <Play size={20} fill="currentColor" className="ml-0.5" />
           </div>
         </div>
 
-        {(movie.episodeCurrent || movie.quality) && (
-          <span className="absolute left-2 top-2 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-bold text-[#F5C451] ring-1 ring-white/10 backdrop-blur-md">
-            {movie.episodeCurrent || movie.quality}
+        {badgeText && (
+          <span
+            className={`absolute left-2 top-2 z-[4] rounded-md px-1.5 py-0.5 text-[10px] font-bold ring-1 ring-white/10 backdrop-blur-md ${
+              badgeText === 'Sắp chiếu'
+                ? 'bg-amber-500/90 text-[#0A0A14]'
+                : 'bg-black/75 text-[#F5C451]'
+            }`}
+          >
+            {badgeText}
           </span>
         )}
       </div>

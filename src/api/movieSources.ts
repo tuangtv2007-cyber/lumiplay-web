@@ -578,6 +578,15 @@ export async function getMephimDetail(slug: string): Promise<{ detail: MovieDeta
 }
 
 export async function getTotalMovieCount(): Promise<number> {
+  const CACHE_KEY = 'lumiplay_src_counts_v1'
+  let cached = { n1: 0, n2: 0, n3: 0 }
+  try {
+    const raw = localStorage.getItem(CACHE_KEY)
+    if (raw) cached = { ...cached, ...JSON.parse(raw) }
+  } catch {
+    // ignore
+  }
+
   const results = await Promise.allSettled([
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     fetchJson<any>('https://vsmov.com/api/danh-sach/phim-moi-cap-nhat?page=1').then(
@@ -592,11 +601,22 @@ export async function getTotalMovieCount(): Promise<number> {
       (d) => Number(d?.paginate?.total_items) || 0
     ),
   ])
-  let sum = 0
-  for (const r of results) {
-    if (r.status === 'fulfilled' && r.value > 0) sum += r.value
+
+  const n1 = results[0].status === 'fulfilled' && results[0].value > 0 ? results[0].value : cached.n1
+  const n2 = results[1].status === 'fulfilled' && results[1].value > 0 ? results[1].value : cached.n2
+  const n3 = results[2].status === 'fulfilled' && results[2].value > 0 ? results[2].value : cached.n3
+
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ n1, n2, n3 }))
+  } catch {
+    // ignore
   }
-  return sum
+
+  const maxC = Math.max(n1, n2, n3)
+  if (maxC <= 0) return 0
+  const others = n1 + n2 + n3 - maxC
+  // Smart deduplicated estimate: largest catalog + 15% unique titles from secondary sources
+  return maxC + Math.round(others * 0.15)
 }
 
 // ── Stream Resolver (Direct .m3u8 + MotPhim watch page + Subtitles) ──────

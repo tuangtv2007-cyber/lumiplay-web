@@ -366,7 +366,7 @@ export function App() {
   const downloadMenuRef = useRef<HTMLDivElement>(null)
   const [showTvGuide, setShowTvGuide] = useState(false)
   const [copiedTvCode, setCopiedTvCode] = useState(false)
-  const TV_DOWNLOADER_CODE = 'tinyurl.com/2cmedp9s'
+  const TV_DOWNLOADER_CODE = 'tinyurl.com/2ac5fes7'
 
   // Close download dropdown when clicking outside or pressing Escape
   useEffect(() => {
@@ -729,7 +729,7 @@ export function App() {
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
               </span>
-              <span className="text-[#F5C451]">{totalMovies.toLocaleString('vi-VN')}</span>
+              <span className="text-[#F5C451]">{totalMovies.toLocaleString('vi-VN')}+</span>
               <span className="text-white/60">phim</span>
             </div>
           )}

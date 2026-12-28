@@ -32,8 +32,9 @@ import { PlayerModal } from './components/PlayerModal'
 import { DetailView } from './pages/DetailView'
 import { clearHistory, loadFavorites, loadHistory, loadSources, saveSources } from './store/localStore'
 import type { ApiSourceConfig, EpisodeServer, MovieDetail, MovieItem } from './types/movie'
+import { dedupeMovies, isUnreleasedMovie, normalizeCompactKey, normalizeVi, updatePageMeta } from './utils/movieUtils'
 
-type Tab = 'home' | 'browse' | 'search' | 'library' | 'settings'
+type Tab = 'home' | 'browse' | 'search' | 'library' | 'settings' | 'not-found'
 
 const BROWSE_TABS = [
   { id: 'phim-moi-cap-nhhat', label: 'Tất cả' },
@@ -133,6 +134,51 @@ const STATUS_OPTIONS = [
 ]
 
 export function App() {
+  const GENRE_ID_SET = new Set(GENRE_OPTIONS.map((g) => g.id).filter(Boolean))
+  const LIST_CAT_SET = new Set(BROWSE_TABS.map((t) => t.id))
+
+  const extractBrowseFromParams = (p: URLSearchParams) => {
+    const rawCat = p.get('cat') || ''
+    const rawGenre = p.get('genre') || ''
+    // If URL has ?cat=hanh-dong (a genre slug) and no explicit genre, map it to genre!
+    const isCatGenre = Boolean(rawCat && GENRE_ID_SET.has(rawCat) && rawCat !== 'hoat-hinh')
+    const genre = rawGenre || (isCatGenre || rawCat === 'hoat-hinh' ? rawCat : '')
+    const cat = LIST_CAT_SET.has(rawCat) ? rawCat : 'phim-moi-cap-nhhat'
+    return {
+      cat,
+      genre,
+      country: p.get('country') || '',
+      year: p.get('year') || '',
+      status: p.get('status') || '',
+      sort: (p.get('sort') as 'latest' | 'year' | 'name') || 'latest',
+      page: Math.max(1, Number(p.get('page')) || 1),
+    }
+  }
+
+  const buildBrowseUrl = (opts: {
+    cat?: string
+    genre?: string
+    country?: string
+    year?: string
+    status?: string
+    sort?: string
+    page?: number
+  }) => {
+    const p = new URLSearchParams()
+    if (opts.genre) {
+      p.set('cat', opts.genre)
+      p.set('genre', opts.genre)
+    } else if (opts.cat) {
+      p.set('cat', opts.cat)
+    }
+    if (opts.country) p.set('country', opts.country)
+    if (opts.year) p.set('year', opts.year)
+    if (opts.status) p.set('status', opts.status)
+    if (opts.sort && opts.sort !== 'latest') p.set('sort', opts.sort)
+    p.set('page', String(opts.page || 1))
+    return `/kham-pha?${p.toString()}`
+  }
+
   // URL-synced route state
   const parseRoute = () => {
     const path = window.location.pathname.replace(/\/+$/, '') || '/'
@@ -148,11 +194,14 @@ export function App() {
       const tap = params.get('tap') || '1'
       return { tab: 'home' as Tab, movieSlug: slug, movieSource: src, watchTap: tap }
     }
+    if (path === '/' || path === '/index.html') {
+      return { tab: 'home' as Tab, movieSlug: null, movieSource: 'vsmov' as const, watchTap: null }
+    }
     if (path === '/kham-pha') return { tab: 'browse' as Tab, movieSlug: null, movieSource: 'vsmov' as const, watchTap: null }
     if (path === '/tim-kiem') return { tab: 'search' as Tab, movieSlug: null, movieSource: 'vsmov' as const, watchTap: null }
     if (path === '/ca-nhan') return { tab: 'library' as Tab, movieSlug: null, movieSource: 'vsmov' as const, watchTap: null }
     if (path === '/cai-dat') return { tab: 'settings' as Tab, movieSlug: null, movieSource: 'vsmov' as const, watchTap: null }
-    return { tab: 'home' as Tab, movieSlug: null, movieSource: 'vsmov' as const, watchTap: null }
+    return { tab: 'not-found' as Tab, movieSlug: null, movieSource: 'vsmov' as const, watchTap: null }
   }
 
   const initialRoute = parseRoute()
@@ -195,6 +244,7 @@ export function App() {
       search: '/tim-kiem',
       library: '/ca-nhan',
       settings: '/cai-dat',
+      'not-found': '/',
     }
     navigateUrl(map[nextTab])
   }
@@ -246,8 +296,19 @@ export function App() {
         setTab(r.tab)
         const p = new URLSearchParams(window.location.search)
         if (r.tab === 'browse') {
-          setBrowseCat(p.get('cat') || 'phim-moi-cap-nhhat')
-          setBrowsePage(Number(p.get('page')) || 1)
+          const parsed = extractBrowseFromParams(p)
+          setBrowseCat(parsed.cat)
+          setBrowseGenre(parsed.genre)
+          setDraftGenre(parsed.genre)
+          setBrowseCountry(parsed.country)
+          setDraftCountry(parsed.country)
+          setBrowseYear(parsed.year)
+          setDraftYear(parsed.year)
+          setBrowseStatus(parsed.status)
+          setDraftStatus(parsed.status)
+          setBrowseSort(parsed.sort)
+          setDraftSort(parsed.sort)
+          setBrowsePage(parsed.page)
         } else if (r.tab === 'search') {
           setQuery(p.get('q') || '')
         }
@@ -265,18 +326,19 @@ export function App() {
 
   // Browse state (synced with ?cat=...&genre=...&country=...&year=...&page=...)
   const initialParams = new URLSearchParams(window.location.search)
-  const [browseCat, setBrowseCat] = useState(initialParams.get('cat') || 'phim-moi-cap-nhhat')
-  const [browseGenre, setBrowseGenre] = useState(initialParams.get('genre') || '')
-  const [browseCountry, setBrowseCountry] = useState(initialParams.get('country') || '')
-  const [browseYear, setBrowseYear] = useState(initialParams.get('year') || '')
-  const [browseStatus, setBrowseStatus] = useState(initialParams.get('status') || '')
-  const [browseSort, setBrowseSort] = useState<'latest' | 'year' | 'name'>('latest')
-  const [draftGenre, setDraftGenre] = useState(initialParams.get('genre') || '')
-  const [draftCountry, setDraftCountry] = useState(initialParams.get('country') || '')
-  const [draftYear, setDraftYear] = useState(initialParams.get('year') || '')
-  const [draftStatus, setDraftStatus] = useState(initialParams.get('status') || '')
-  const [draftSort, setDraftSort] = useState<'latest' | 'year' | 'name'>('latest')
-  const [browsePage, setBrowsePage] = useState(Number(initialParams.get('page')) || 1)
+  const initialBrowse = extractBrowseFromParams(initialParams)
+  const [browseCat, setBrowseCat] = useState(initialBrowse.cat)
+  const [browseGenre, setBrowseGenre] = useState(initialBrowse.genre)
+  const [browseCountry, setBrowseCountry] = useState(initialBrowse.country)
+  const [browseYear, setBrowseYear] = useState(initialBrowse.year)
+  const [browseStatus, setBrowseStatus] = useState(initialBrowse.status)
+  const [browseSort, setBrowseSort] = useState<'latest' | 'year' | 'name'>(initialBrowse.sort)
+  const [draftGenre, setDraftGenre] = useState(initialBrowse.genre)
+  const [draftCountry, setDraftCountry] = useState(initialBrowse.country)
+  const [draftYear, setDraftYear] = useState(initialBrowse.year)
+  const [draftStatus, setDraftStatus] = useState(initialBrowse.status)
+  const [draftSort, setDraftSort] = useState<'latest' | 'year' | 'name'>(initialBrowse.sort)
+  const [browsePage, setBrowsePage] = useState(initialBrowse.page)
   const [browseTotalPages, setBrowseTotalPages] = useState(1)
   const [browseMovies, setBrowseMovies] = useState<MovieItem[]>([])
   const [browseLoading, setBrowseLoading] = useState(false)
@@ -285,6 +347,8 @@ export function App() {
   const [query, setQuery] = useState(initialParams.get('q') || '')
   const [searchResults, setSearchResults] = useState<MovieItem[]>([])
   const [searching, setSearching] = useState(false)
+  const [searchError, setSearchError] = useState<string | null>(null)
+  const [searchRetryNonce, setSearchRetryNonce] = useState(0)
 
   // Library & Settings
   const [historyFilter, setHistoryFilter] = useState('')
@@ -408,7 +472,31 @@ export function App() {
     setIsSyncing(false)
   }
 
-  // Load Home
+  // Dynamic document title & meta tags for non-detail routes
+  useEffect(() => {
+    if (selectedMovie || playerState) return
+    if (tab === 'not-found') {
+      updatePageMeta({ title: '404 — Không tìm thấy trang | LumiPlay' })
+    } else if (tab === 'search') {
+      const q = query.trim()
+      updatePageMeta({
+        title: q ? `Tìm kiếm "${q}" — LumiPlay` : 'Tìm kiếm phim — LumiPlay',
+      })
+    } else if (tab === 'browse') {
+      const genreLabel = GENRE_OPTIONS.find((g) => g.id === browseGenre)?.label
+      const catLabel = BROWSE_TABS.find((t) => t.id === browseCat)?.label
+      const label = browseGenre && genreLabel ? `Phim ${genreLabel}` : catLabel || 'Khám phá phim'
+      updatePageMeta({ title: `${label} — LumiPlay` })
+    } else if (tab === 'library') {
+      updatePageMeta({ title: 'Tủ phim cá nhân — LumiPlay' })
+    } else if (tab === 'settings') {
+      updatePageMeta({ title: 'Cài đặt nguồn phim — LumiPlay' })
+    } else {
+      updatePageMeta({ title: 'LumiPlay — Xem Phim Đa Nguồn Vietsub & Thuyết Minh' })
+    }
+  }, [tab, selectedMovie, playerState, query, browseGenre, browseCat])
+
+  // Load Home (deduplicated & distinct per section)
   useEffect(() => {
     let cancelled = false
     setHomeLoading(true)
@@ -421,20 +509,49 @@ export function App() {
       getVsmovCategory('hoat-hinh', 1),
     ]).then(([latest, phimapi, trending, series, movies, anime]) => {
       if (cancelled) return
-      const seen = new Set<string>()
-      const mergedLatest = [...latest, ...phimapi].filter((m) => {
-        const k = m.name.toLowerCase().replace(/[^a-z0-9]/g, '')
-        if (!k || seen.has(k)) return false
-        seen.add(k)
-        return true
-      })
-      setHeroMovies(mergedLatest.slice(0, 6))
+      const cleanLatest = dedupeMovies([...latest, ...phimapi]).filter((m) => !isUnreleasedMovie(m))
+      const cleanTrending = dedupeMovies(trending).filter((m) => !isUnreleasedMovie(m))
+      const cleanSeries = dedupeMovies(series).filter((m) => !isUnreleasedMovie(m))
+      const cleanMovies = dedupeMovies(movies).filter((m) => !isUnreleasedMovie(m))
+      const cleanAnime = dedupeMovies(anime).filter((m) => !isUnreleasedMovie(m))
+
+      // Keep each Home section distinct by preferring movies not already shown in earlier sections
+      const usedKeys = new Set<string>()
+      const pickDistinct = (list: MovieItem[], limit = 14): MovieItem[] => {
+        const fresh: MovieItem[] = []
+        const reused: MovieItem[] = []
+        for (const m of list) {
+          const k = normalizeCompactKey(m.originName || m.name)
+          if (!k) continue
+          if (!usedKeys.has(k)) {
+            fresh.push(m)
+          } else {
+            reused.push(m)
+          }
+        }
+        const chosen = fresh.length >= 8 ? fresh.slice(0, limit) : [...fresh, ...reused].slice(0, limit)
+        for (const m of chosen) {
+          const k = normalizeCompactKey(m.originName || m.name)
+          if (k) usedKeys.add(k)
+        }
+        return chosen
+      }
+
+      const heroPool = (cleanTrending.length > 0 ? cleanTrending : cleanLatest).filter((m) => m.thumbUrl || m.posterUrl)
+      setHeroMovies(heroPool.slice(0, 6))
+
+      const secLatest = pickDistinct(cleanLatest, 14)
+      const secTrending = pickDistinct(cleanTrending, 14)
+      const secSeries = pickDistinct(cleanSeries, 14)
+      const secMovies = pickDistinct(cleanMovies, 14)
+      const secAnime = pickDistinct(cleanAnime, 14)
+
       setHomeSections([
-        { title: 'Mới Cập Nhật', cat: 'phim-moi-cap-nhhat', items: mergedLatest.slice(0, 14) },
-        { title: 'Đang Thịnh Hành', cat: 'thinh-hanh', items: trending.slice(0, 14) },
-        { title: 'Phim Bộ Tuyển Chọn', cat: 'phim-bo', items: series.slice(0, 14) },
-        { title: 'Phim Lẻ Đặc Sắc', cat: 'phim-le', items: movies.slice(0, 14) },
-        { title: 'Hoạt Hình & Anime', cat: 'hoat-hinh', items: anime.slice(0, 14) },
+        { title: 'Mới Cập Nhật', cat: 'phim-moi-cap-nhhat', items: secLatest },
+        { title: 'Đang Thịnh Hành', cat: 'thinh-hanh', items: secTrending },
+        { title: 'Phim Bộ Tuyển Chọn', cat: 'phim-bo', items: secSeries },
+        { title: 'Phim Lẻ Đặc Sắc', cat: 'phim-le', items: secMovies },
+        { title: 'Hoạt Hình & Anime', cat: 'hoat-hinh', items: secAnime },
       ])
       setHomeLoading(false)
     })
@@ -461,12 +578,12 @@ export function App() {
         ? getVsmovCountryPaged(browseCountry, browsePage)
         : browseYear
           ? getVsmovYearPaged(browseYear, browsePage)
-          : ['hanh-dong', 'tinh-cam', 'hoat-hinh', 'vien-tuong', 'kinh-di', 'co-trang'].includes(browseCat)
+          : GENRE_ID_SET.has(browseCat)
             ? getVsmovCategoryPaged(browseCat, browsePage)
             : getVsmovListPaged(browseCat === 'phim-moi-cap-nhhat' ? 'phim-moi-cap-nhat' : browseCat, browsePage)
     loader.then(({ items, totalPages }) => {
       if (!cancelled) {
-        let finalItems = [...items]
+        let finalItems = dedupeMovies(items)
         if (browseYear && !(!browseGenre && !browseCountry)) {
           finalItems = finalItems.filter((m) => String(m.year || '') === browseYear)
         }
@@ -493,22 +610,15 @@ export function App() {
     }
   }, [tab, browseCat, browseGenre, browseCountry, browseYear, browseStatus, browseSort, browsePage])
 
-  // Debounced Search with smart title-prefix ranking (starts-with > word-starts-with > contains)
+  // Debounced Search with 10s timeout, deduplication, unreleased filter & smart title-prefix ranking
   useEffect(() => {
     const q = query.trim()
     if (!q) {
       setSearchResults([])
+      setSearchError(null)
+      setSearching(false)
       return
     }
-    const normalizeVi = (s: string) =>
-      s
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/đ/g, 'd')
-        .replace(/[^a-z0-9\s]/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
 
     const normQ = normalizeVi(q)
     const rankMovie = (m: MovieItem): number => {
@@ -524,29 +634,41 @@ export function App() {
     let cancelled = false
     const timer = setTimeout(async () => {
       setSearching(true)
-      const [vs, pa, mp] = await Promise.all([searchVsmov(q), searchPhimApi(q), searchMotphim(q)])
-      if (cancelled) return
-      const seen = new Set<string>()
-      const merged = [...vs, ...pa, ...mp].filter((m) => {
-        const k = m.name.toLowerCase().replace(/[^a-z0-9]/g, '')
-        if (!k || seen.has(k)) return false
-        seen.add(k)
-        return true
-      })
-      const ranked = merged
-        .map((m) => ({ m, r: rankMovie(m) }))
-        .filter((x) => x.r < 3)
-        .sort((a, b) => a.r - b.r)
-        .map((x) => x.m)
-      setSearchResults(ranked.length > 0 ? ranked : merged)
-      setSearching(false)
-      window.scrollTo({ top: 0, behavior: 'smooth' })
+      setSearchError(null)
+      let timeoutId: ReturnType<typeof setTimeout> | undefined
+      try {
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error('TIMEOUT')), 10000)
+        })
+        const [vs, pa, mp] = await Promise.race([
+          Promise.all([searchVsmov(q), searchPhimApi(q), searchMotphim(q)]),
+          timeoutPromise,
+        ])
+        if (cancelled) return
+        const merged = dedupeMovies([...vs, ...pa, ...mp]).filter((m) => !isUnreleasedMovie(m))
+        const ranked = merged
+          .map((m) => ({ m, r: rankMovie(m) }))
+          .filter((x) => x.r < 3)
+          .sort((a, b) => a.r - b.r)
+          .map((x) => x.m)
+        setSearchResults(ranked.length > 0 ? ranked : merged)
+      } catch {
+        if (cancelled) return
+        setSearchResults([])
+        setSearchError('Tìm kiếm quá thời gian (10 giây) hoặc lỗi kết nối. Vui lòng thử lại.')
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId)
+        if (!cancelled) {
+          setSearching(false)
+          window.scrollTo({ top: 0, behavior: 'smooth' })
+        }
+      }
     }, 350)
     return () => {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [query])
+  }, [query, searchRetryNonce])
 
   const hero = heroMovies[heroIdx]
 
@@ -694,6 +816,8 @@ export function App() {
                     key={hm.slug + idx}
                     src={hm.thumbUrl || hm.posterUrl}
                     alt={hm.name}
+                    loading={idx === 0 ? 'eager' : 'lazy'}
+                    fetchPriority={idx === heroIdx ? 'high' : 'auto'}
                     decoding="async"
                     className={`absolute inset-0 h-full w-full object-cover object-center transition-all duration-700 ease-out ${
                       idx === heroIdx ? 'scale-[1.02] opacity-100' : 'scale-100 opacity-0'
@@ -797,7 +921,18 @@ export function App() {
                 </div>
               </div>
             ) : (
-              <div className="h-[72vh] min-h-[440px] w-full animate-pulse bg-gradient-to-b from-[#161A2C] to-[#0A0A14]" />
+              <div className="relative h-[52vh] min-h-[340px] max-h-[440px] w-full overflow-hidden bg-gradient-to-br from-[#1C2236] via-[#131726] to-[#0A0A14]">
+                <div className="absolute inset-0 animate-pulse bg-gradient-to-r from-white/[0.03] via-white/[0.06] to-white/[0.03]" />
+                <div className="absolute inset-x-0 bottom-0 mx-auto max-w-[1440px] space-y-3 px-4 pb-8 sm:px-8 lg:px-14">
+                  <div className="h-3.5 w-40 animate-pulse rounded-full bg-[#F5C451]/25" />
+                  <div className="h-9 w-80 max-w-full animate-pulse rounded-lg bg-white/10" />
+                  <div className="h-4 w-56 max-w-full animate-pulse rounded-md bg-white/10" />
+                  <div className="flex gap-3 pt-2">
+                    <div className="h-11 w-36 animate-pulse rounded-full bg-[#F5C451]/30" />
+                    <div className="h-11 w-36 animate-pulse rounded-full bg-white/10" />
+                  </div>
+                </div>
+              </div>
             )}
 
             {/* Cobephim-style Topic Gradient Cards ("Bạn đang quan tâm gì?") */}
@@ -808,10 +943,18 @@ export function App() {
                   <button
                     key={tp.id}
                     onClick={() => {
-                      setBrowseCat(tp.id)
+                      setBrowseCat(tp.id === 'hoat-hinh' ? 'hoat-hinh' : 'phim-moi-cap-nhhat')
+                      setBrowseGenre(tp.id)
+                      setDraftGenre(tp.id)
+                      setBrowseCountry('')
+                      setDraftCountry('')
+                      setBrowseYear('')
+                      setDraftYear('')
+                      setBrowseStatus('')
+                      setDraftStatus('')
                       setBrowsePage(1)
                       setTab('browse')
-                      navigateUrl(`/kham-pha?cat=${tp.id}&page=1`)
+                      navigateUrl(buildBrowseUrl({ genre: tp.id, page: 1 }))
                     }}
                     style={{ background: `linear-gradient(135deg, ${tp.from}, ${tp.to})` }}
                     className="group relative overflow-hidden rounded-2xl p-4 text-left ring-1 ring-white/10 transition-all duration-300 hover:-translate-y-1 hover:ring-[#F5C451]/60"
@@ -836,7 +979,7 @@ export function App() {
                       {[0, 1, 2, 3, 4, 5, 6].map((c) => (
                         <div
                           key={c}
-                          className="aspect-[2/3] w-32 shrink-0 animate-pulse rounded-xl bg-[#141826] sm:w-40 md:w-44"
+                          className="aspect-[2/3] w-32 shrink-0 animate-pulse rounded-xl bg-[#181D2E] sm:w-40 md:w-44"
                         />
                       ))}
                     </div>
@@ -845,17 +988,21 @@ export function App() {
               </div>
             ) : (
               <div className="mx-auto max-w-[1440px] space-y-8">
-                {homeSections.map((sec) => (
+                {homeSections.map((sec, idx) => (
                   <MovieRow
                     key={sec.title}
                     title={sec.title}
                     items={sec.items}
                     onSelect={openMovie}
+                    priorityFirstRow={idx === 0}
                     onSeeAll={() => {
-                      setBrowseCat(sec.cat)
+                      const isGenre = GENRE_ID_SET.has(sec.cat)
+                      setBrowseCat(isGenre ? 'phim-moi-cap-nhhat' : sec.cat)
+                      setBrowseGenre(isGenre ? sec.cat : '')
+                      setDraftGenre(isGenre ? sec.cat : '')
                       setBrowsePage(1)
                       setTab('browse')
-                      navigateUrl(`/kham-pha?cat=${sec.cat}&page=1`)
+                      navigateUrl(buildBrowseUrl({ cat: isGenre ? undefined : sec.cat, genre: isGenre ? sec.cat : '', page: 1 }))
                     }}
                   />
                 ))}
@@ -891,8 +1038,9 @@ export function App() {
                       setBrowseYear('')
                       setBrowseStatus('')
                       setBrowseSort('latest')
+                      setBrowseCat('phim-moi-cap-nhhat')
                       setBrowsePage(1)
-                      navigateUrl(`/kham-pha?cat=${browseCat}&page=1`)
+                      navigateUrl(buildBrowseUrl({ cat: 'phim-moi-cap-nhhat', page: 1 }))
                     }}
                     className="rounded-xl bg-white/10 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-white/20"
                   >
@@ -906,12 +1054,17 @@ export function App() {
                       setBrowseStatus(draftStatus)
                       setBrowseSort(draftSort)
                       setBrowsePage(1)
-                      const p = new URLSearchParams({ cat: browseCat, page: '1' })
-                      if (draftGenre) p.set('genre', draftGenre)
-                      if (draftCountry) p.set('country', draftCountry)
-                      if (draftYear) p.set('year', draftYear)
-                      if (draftStatus) p.set('status', draftStatus)
-                      navigateUrl(`/kham-pha?${p.toString()}`)
+                      navigateUrl(
+                        buildBrowseUrl({
+                          cat: draftGenre ? undefined : browseCat,
+                          genre: draftGenre,
+                          country: draftCountry,
+                          year: draftYear,
+                          status: draftStatus,
+                          sort: draftSort,
+                          page: 1,
+                        })
+                      )
                     }}
                     className="rounded-xl bg-[#F5C451] px-4 py-2 text-xs font-extrabold text-[#0A0A14] shadow-md transition hover:brightness-110"
                   >
@@ -927,7 +1080,28 @@ export function App() {
                   </label>
                   <select
                     value={draftGenre}
-                    onChange={(e) => setDraftGenre(e.target.value)}
+                    onChange={(e) => {
+                      const nextGenre = e.target.value
+                      setDraftGenre(nextGenre)
+                      setBrowseGenre(nextGenre)
+                      if (nextGenre === 'hoat-hinh') {
+                        setBrowseCat('hoat-hinh')
+                      } else if (nextGenre) {
+                        setBrowseCat('phim-moi-cap-nhhat')
+                      }
+                      setBrowsePage(1)
+                      navigateUrl(
+                        buildBrowseUrl({
+                          cat: nextGenre ? undefined : browseCat,
+                          genre: nextGenre,
+                          country: browseCountry,
+                          year: browseYear,
+                          status: browseStatus,
+                          sort: browseSort,
+                          page: 1,
+                        })
+                      )
+                    }}
                     className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2 text-xs text-white focus:border-[#F5C451] focus:outline-none"
                   >
                     {GENRE_OPTIONS.map((g) => (
@@ -1002,26 +1176,85 @@ export function App() {
               </div>
             </div>
 
+            {/* Category & Quick Genre Chips */}
             <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
-              {BROWSE_TABS.map((t) => (
-                <button
-                  key={t.id}
-                  onClick={() => {
-                    setBrowseCat(t.id)
-                    setBrowsePage(1)
-                    navigateUrl(`/kham-pha?cat=${t.id}&page=1`)
-                  }}
-                  className={`shrink-0 rounded-xl px-4 py-2 text-xs font-bold ${
-                    browseCat === t.id ? 'bg-[#F5C451] text-[#0A0A14]' : 'bg-white/10 text-white hover:bg-white/20'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
+              {BROWSE_TABS.map((t) => {
+                const isActive =
+                  t.id === 'hoat-hinh'
+                    ? browseGenre === 'hoat-hinh' || (!browseGenre && browseCat === 'hoat-hinh')
+                    : !browseGenre && browseCat === t.id
+                return (
+                  <button
+                    key={t.id}
+                    onClick={() => {
+                      setBrowseCat(t.id)
+                      const nextGenre = t.id === 'hoat-hinh' ? 'hoat-hinh' : ''
+                      setBrowseGenre(nextGenre)
+                      setDraftGenre(nextGenre)
+                      setBrowsePage(1)
+                      navigateUrl(
+                        buildBrowseUrl({
+                          cat: nextGenre ? undefined : t.id,
+                          genre: nextGenre,
+                          country: browseCountry,
+                          year: browseYear,
+                          status: browseStatus,
+                          sort: browseSort,
+                          page: 1,
+                        })
+                      )
+                    }}
+                    className={`shrink-0 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                      isActive ? 'bg-[#F5C451] text-[#0A0A14]' : 'bg-white/10 text-white hover:bg-white/20'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                )
+              })}
+              {TOPIC_CARDS.filter((tp) => tp.id !== 'hoat-hinh').map((tp) => {
+                const isActive = browseGenre === tp.id
+                return (
+                  <button
+                    key={tp.id}
+                    onClick={() => {
+                      setBrowseCat('phim-moi-cap-nhhat')
+                      setBrowseGenre(tp.id)
+                      setDraftGenre(tp.id)
+                      setBrowsePage(1)
+                      navigateUrl(
+                        buildBrowseUrl({
+                          genre: tp.id,
+                          country: browseCountry,
+                          year: browseYear,
+                          status: browseStatus,
+                          sort: browseSort,
+                          page: 1,
+                        })
+                      )
+                    }}
+                    className={`shrink-0 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                      isActive ? 'bg-[#F5C451] text-[#0A0A14]' : 'bg-white/10 text-white hover:bg-white/20'
+                    }`}
+                  >
+                    {tp.label}
+                  </button>
+                )
+              })}
             </div>
             {browseLoading ? (
-              <div className="flex py-20 justify-center">
-                <div className="h-9 w-9 animate-spin rounded-full border-4 border-[#F5C451] border-t-transparent" />
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 md:grid-cols-5">
+                {Array.from({ length: 10 }).map((_, i) => (
+                  <div key={i} className="space-y-2">
+                    <div className="aspect-[2/3] w-full animate-pulse rounded-xl bg-[#181D2E]" />
+                    <div className="h-3.5 w-3/4 animate-pulse rounded bg-white/10" />
+                  </div>
+                ))}
+              </div>
+            ) : browseMovies.length === 0 ? (
+              <div className="rounded-2xl border border-white/10 bg-[#121521] py-16 text-center">
+                <p className="text-base font-bold text-white">Không tìm thấy phim phù hợp bộ lọc</p>
+                <p className="mt-1 text-xs text-white/55">Thử bỏ bớt điều kiện lọc hoặc chọn thể loại khác.</p>
               </div>
             ) : (
               <div
@@ -1029,8 +1262,8 @@ export function App() {
                   browseMovies.length > 0 && browseMovies.length % 6 === 0 ? 'md:grid-cols-6' : 'md:grid-cols-5'
                 }`}
               >
-                {browseMovies.map((m) => (
-                  <MovieCard key={m.source + m.slug} movie={m} onClick={openMovie} />
+                {browseMovies.map((m, idx) => (
+                  <MovieCard key={m.source + m.slug} movie={m} onClick={openMovie} priority={idx < 6} />
                 ))}
               </div>
             )}
@@ -1041,7 +1274,17 @@ export function App() {
                 onClick={() => {
                   const next = Math.max(1, browsePage - 1)
                   setBrowsePage(next)
-                  navigateUrl(`/kham-pha?cat=${browseCat}&page=${next}`)
+                  navigateUrl(
+                    buildBrowseUrl({
+                      cat: browseGenre ? undefined : browseCat,
+                      genre: browseGenre,
+                      country: browseCountry,
+                      year: browseYear,
+                      status: browseStatus,
+                      sort: browseSort,
+                      page: next,
+                    })
+                  )
                 }}
                 className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-white transition hover:bg-white/20 disabled:opacity-30"
               >
@@ -1073,7 +1316,17 @@ export function App() {
                       key={p}
                       onClick={() => {
                         setBrowsePage(p)
-                        navigateUrl(`/kham-pha?cat=${browseCat}&page=${p}`)
+                        navigateUrl(
+                          buildBrowseUrl({
+                            cat: browseGenre ? undefined : browseCat,
+                            genre: browseGenre,
+                            country: browseCountry,
+                            year: browseYear,
+                            status: browseStatus,
+                            sort: browseSort,
+                            page: p,
+                          })
+                        )
                       }}
                       className={`h-9 min-w-9 rounded-xl px-2.5 text-xs font-bold transition ${
                         p === cur
@@ -1092,7 +1345,17 @@ export function App() {
                 onClick={() => {
                   const next = Math.min(browseTotalPages, browsePage + 1)
                   setBrowsePage(next)
-                  navigateUrl(`/kham-pha?cat=${browseCat}&page=${next}`)
+                  navigateUrl(
+                    buildBrowseUrl({
+                      cat: browseGenre ? undefined : browseCat,
+                      genre: browseGenre,
+                      country: browseCountry,
+                      year: browseYear,
+                      status: browseStatus,
+                      sort: browseSort,
+                      page: next,
+                    })
+                  )
                 }}
                 className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-white transition hover:bg-white/20 disabled:opacity-30"
               >
@@ -1101,7 +1364,7 @@ export function App() {
             </div>
           </div>
         ) : tab === 'search' ? (
-          <div className="mx-auto max-w-6xl space-y-5 px-4 pt-4">
+          <div className="mx-auto max-w-6xl space-y-6 px-4 pt-4">
             <div className="relative md:hidden">
               <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/40" />
               <input
@@ -1116,17 +1379,124 @@ export function App() {
                 className="w-full rounded-2xl border border-white/15 bg-[#141724] py-3 pl-11 pr-4 text-sm text-white placeholder:text-white/40 focus:border-[#F5C451] focus:outline-none"
               />
             </div>
+
             {searching ? (
-              <div className="flex py-16 justify-center">
-                <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#F5C451] border-t-transparent" />
+              <div className="space-y-4">
+                <div className="flex items-center gap-3 text-sm text-white/70">
+                  <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#F5C451] border-t-transparent" />
+                  <span>Đang tìm kiếm cho &ldquo;{query.trim()}&rdquo;...</span>
+                </div>
+                <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
+                  {Array.from({ length: 12 }).map((_, i) => (
+                    <div key={i} className="space-y-2">
+                      <div className="aspect-[2/3] w-full animate-pulse rounded-xl bg-[#181D2E]" />
+                      <div className="h-3 w-3/4 animate-pulse rounded bg-white/10" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : searchError ? (
+              <div className="rounded-2xl border border-red-500/25 bg-[#141724] p-8 text-center">
+                <p className="text-base font-bold text-white">{searchError}</p>
+                <div className="mt-4 flex flex-wrap justify-center gap-3">
+                  <button
+                    onClick={() => setSearchRetryNonce((n) => n + 1)}
+                    className="rounded-xl bg-[#F5C451] px-5 py-2.5 text-xs font-extrabold text-[#0A0A14] transition hover:brightness-110"
+                  >
+                    Thử lại
+                  </button>
+                  <button
+                    onClick={() => goTab('home')}
+                    className="rounded-xl bg-white/10 px-5 py-2.5 text-xs font-bold text-white transition hover:bg-white/20"
+                  >
+                    Về trang chủ
+                  </button>
+                </div>
+              </div>
+            ) : query.trim() && searchResults.length === 0 ? (
+              <div className="space-y-8">
+                <div className="rounded-2xl border border-white/10 bg-[#141724] p-8 text-center">
+                  <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-white/[0.06] text-[#F5C451]">
+                    <Search size={22} />
+                  </div>
+                  <h2 className="text-lg font-extrabold text-white">
+                    Không tìm thấy phim cho &lsquo;{query.trim()}&rsquo;
+                  </h2>
+                  <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-white/60">
+                    Gợi ý: Kiểm tra lại chính tả, thử nhập tên tiếng Anh (ví dụ: &ldquo;Avengers&rdquo;) hoặc gõ tên phim không dấu.
+                  </p>
+                  <div className="mt-5 flex flex-wrap justify-center gap-3">
+                    <button
+                      onClick={() => goTab('home')}
+                      className="rounded-xl bg-[#F5C451] px-5 py-2.5 text-xs font-extrabold text-[#0A0A14] transition hover:brightness-110"
+                    >
+                      Về trang chủ
+                    </button>
+                    <button
+                      onClick={() => {
+                        setQuery('')
+                        window.history.replaceState({}, '', '/tim-kiem')
+                      }}
+                      className="rounded-xl bg-white/10 px-5 py-2.5 text-xs font-bold text-white transition hover:bg-white/20"
+                    >
+                      Xóa từ khóa
+                    </button>
+                  </div>
+                </div>
+
+                {(() => {
+                  const trending =
+                    homeSections.find((s) => s.cat === 'thinh-hanh')?.items || homeSections[0]?.items || []
+                  return trending.length > 0 ? (
+                    <div className="-mx-4">
+                      <MovieRow title="Phim Đang Thịnh Hành" items={trending} onSelect={openMovie} />
+                    </div>
+                  ) : null
+                })()}
+              </div>
+            ) : query.trim() ? (
+              <div className="space-y-4">
+                <h1 className="text-base font-extrabold text-white sm:text-lg">
+                  Kết quả cho &lsquo;{query.trim()}&rsquo;{' '}
+                  <span className="text-sm font-semibold text-[#F5C451]">({searchResults.length} phim)</span>
+                </h1>
+                <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
+                  {searchResults.map((m, idx) => (
+                    <MovieCard key={m.source + m.slug} movie={m} onClick={openMovie} priority={idx < 6} />
+                  ))}
+                </div>
               </div>
             ) : (
-              <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
-                {searchResults.map((m) => (
-                  <MovieCard key={m.source + m.slug} movie={m} onClick={openMovie} />
-                ))}
+              <div className="space-y-6">
+                <div className="rounded-2xl border border-white/10 bg-[#141724] p-6 text-center">
+                  <p className="text-sm font-bold text-white">Nhập tên phim bạn muốn tìm kiếm</p>
+                  <p className="mt-1 text-xs text-white/50">Hỗ trợ tìm kiếm đa nguồn từ VSMOV, CineStream và MotPhim.</p>
+                </div>
+                {(() => {
+                  const trending =
+                    homeSections.find((s) => s.cat === 'thinh-hanh')?.items || homeSections[0]?.items || []
+                  return trending.length > 0 ? (
+                    <div className="-mx-4">
+                      <MovieRow title="Đang Thịnh Hành" items={trending} onSelect={openMovie} />
+                    </div>
+                  ) : null
+                })()}
               </div>
             )}
+          </div>
+        ) : tab === 'not-found' ? (
+          <div className="mx-auto flex max-w-lg flex-col items-center justify-center px-4 py-24 text-center">
+            <p className="text-6xl font-black tracking-tight text-[#F5C451]">404</p>
+            <h1 className="mt-3 text-xl font-extrabold text-white">Không tìm thấy trang</h1>
+            <p className="mt-2 text-sm text-white/60">
+              Đường dẫn bạn truy cập không tồn tại hoặc đã bị thay đổi.
+            </p>
+            <button
+              onClick={() => goTab('home')}
+              className="mt-6 rounded-full bg-[#F5C451] px-6 py-3 text-xs font-extrabold uppercase tracking-wide text-[#0A0A14] shadow-lg transition hover:brightness-110"
+            >
+              Về trang chủ
+            </button>
           </div>
         ) : tab === 'library' ? (
           <div className="mx-auto max-w-4xl space-y-6 px-4 pt-4">

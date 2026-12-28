@@ -2,6 +2,64 @@ interface Env {
   ASSETS: { fetch: (req: Request) => Promise<Response> }
 }
 
+const KNOWN_EXACT_ROUTES = new Set(['/', '/index.html', '/kham-pha', '/tim-kiem', '/ca-nhan', '/cai-dat'])
+
+function isKnownSpaRoute(pathname: string): boolean {
+  const clean = pathname.replace(/\/+$/, '') || '/'
+  if (KNOWN_EXACT_ROUTES.has(clean)) return true
+  if (clean.startsWith('/phim/') && clean.length > '/phim/'.length) return true
+  if (clean.startsWith('/xem-phim/') && clean.length > '/xem-phim/'.length) return true
+  return false
+}
+
+function escapeHtmlAttr(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}
+
+async function fetchMovieMeta(slug: string, src: string): Promise<{ title: string; desc: string; image: string } | null> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 2200)
+  try {
+    const apiUrl =
+      src === 'phimapi'
+        ? `https://phimapi.com/phim/${encodeURIComponent(slug)}`
+        : `https://vsmov.com/api/phim/${encodeURIComponent(slug)}`
+    const res = await fetch(apiUrl, {
+      signal: controller.signal,
+      headers: { 'User-Agent': 'Mozilla/5.0 LumiPlayBot/1.0' },
+      cf: { cacheTtl: 600, cacheEverything: true },
+    } as RequestInit)
+    if (!res.ok) return null
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = (await res.json()) as any
+    const m = data?.movie
+    if (!m?.name) return null
+    const yearStr = m.year ? ` (${m.year})` : ''
+    const title = `${m.name}${yearStr} — Xem phim Vietsub/Thuyết minh | LumiPlay`
+    const rawDesc = String(m.content || '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    const desc =
+      rawDesc.slice(0, 160) ||
+      `Xem phim ${m.name}${yearStr} Vietsub, Thuyết minh chất lượng cao miễn phí trên LumiPlay.`
+    let img = String(m.poster_url || m.thumb_url || '').trim()
+    if (img && !img.startsWith('http')) {
+      const prefix = src === 'phimapi' ? 'https://phimimg.com' : 'https://vsmov.com'
+      img = `${prefix}/${img.replace(/^\/+/, '')}`
+    }
+    return { title, desc, image: img }
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
@@ -33,15 +91,17 @@ export default {
         })
         if (referer) headers.set('Referer', referer)
         const isStream = target.includes('.m3u8') || target.includes('.ts')
+        const isImage = /\.(?:webp|jpe?g|png|gif|avif|ico)(?:\?|$)/i.test(target)
+        const cacheTtl = isImage ? 86400 : 180
         const upstream = await fetch(target, {
           headers,
           redirect: 'follow',
-          cf: isStream ? undefined : { cacheTtl: 180, cacheEverything: true },
+          cf: isStream ? undefined : { cacheTtl, cacheEverything: true },
         } as RequestInit)
         const outHeaders = new Headers(upstream.headers)
         outHeaders.set('Access-Control-Allow-Origin', '*')
         if (!isStream) {
-          outHeaders.set('Cache-Control', 'public, max-age=180, s-maxage=180')
+          outHeaders.set('Cache-Control', `public, max-age=${cacheTtl}, s-maxage=${cacheTtl}`)
         }
         outHeaders.delete('content-security-policy')
         outHeaders.delete('x-frame-options')
@@ -54,6 +114,57 @@ export default {
       }
     }
 
-    return env.ASSETS.fetch(request)
+    // Serve static assets (including /robots.txt, /sitemap.xml, /favicon.ico, /assets/*)
+    const assetRes = await env.ASSETS.fetch(request)
+    const contentType = assetRes.headers.get('content-type') || ''
+
+    // If ASSETS returned an HTML fallback (index.html), handle SPA status codes and OG tags
+    if (contentType.includes('text/html')) {
+      const cleanPath = url.pathname.replace(/\/+$/, '') || '/'
+      const isKnown = isKnownSpaRoute(cleanPath)
+
+      if (!isKnown) {
+        // Real HTTP 404 for unknown routes (prevents soft-404)
+        const html = await assetRes.text()
+        const headers = new Headers(assetRes.headers)
+        return new Response(html, { status: 404, headers })
+      }
+
+      // Inject dynamic OG / title tags for movie detail & watch pages (Facebook/Zalo previews)
+      const movieMatch = cleanPath.match(/^\/(?:phim|xem-phim)\/([^/]+)$/)
+      if (movieMatch) {
+        const slug = decodeURIComponent(movieMatch[1])
+        const src = url.searchParams.get('src') || 'vsmov'
+        const meta = await fetchMovieMeta(slug, src)
+        if (meta) {
+          let html = await assetRes.text()
+          const safeTitle = escapeHtmlAttr(meta.title)
+          const safeDesc = escapeHtmlAttr(meta.desc)
+          const safeImg = escapeHtmlAttr(meta.image || 'https://lumiplay.cv/icon-512.png')
+          html = html
+            .replace(/<title>[^<]*<\/title>/i, `<title>${safeTitle}</title>`)
+            .replace(
+              /<meta name="description" content="[^"]*"\s*\/?>/i,
+              `<meta name="description" content="${safeDesc}" />`
+            )
+            .replace(
+              /<meta property="og:title" content="[^"]*"\s*\/?>/i,
+              `<meta property="og:title" content="${safeTitle}" />`
+            )
+            .replace(
+              /<meta property="og:description" content="[^"]*"\s*\/?>/i,
+              `<meta property="og:description" content="${safeDesc}" />`
+            )
+            .replace(
+              /<meta property="og:image" content="[^"]*"\s*\/?>/i,
+              `<meta property="og:image" content="${safeImg}" />`
+            )
+          const headers = new Headers(assetRes.headers)
+          return new Response(html, { status: 200, headers })
+        }
+      }
+    }
+
+    return assetRes
   },
 }

@@ -16,6 +16,7 @@ import {
 } from '../api/movieSources'
 import { isFavorite, loadHistory, toggleFavorite } from '../store/localStore'
 import type { EpisodeServer, MovieDetail, MovieItem } from '../types/movie'
+import { updatePageMeta } from '../utils/movieUtils'
 
 interface Props {
   movie: MovieItem
@@ -88,6 +89,21 @@ export function DetailView({ movie, onBack, onPlay }: Props) {
   const [fav, setFav] = useState(() => isFavorite(movie.slug))
 
   const saved = loadHistory().find((h) => h.slug === movie.slug)
+
+  useEffect(() => {
+    const titleName = detail?.name || movie.name
+    const yearStr = detail?.year || movie.year ? ` (${detail?.year || movie.year})` : ''
+    const title = `${titleName}${yearStr} — Xem phim Vietsub/Thuyết minh | LumiPlay`
+    const desc =
+      detail?.content?.slice(0, 160) ||
+      `Xem phim ${titleName}${yearStr} Vietsub, Thuyết minh chất lượng cao miễn phí trên LumiPlay.`
+    updatePageMeta({
+      title,
+      description: desc,
+      image: detail?.posterUrl || detail?.thumbUrl || movie.posterUrl || movie.thumbUrl,
+      url: window.location.href,
+    })
+  }, [detail, movie])
 
   useEffect(() => {
     let cancelled = false

@@ -8,9 +8,10 @@ interface Props {
   items: MovieItem[]
   onSelect: (movie: MovieItem) => void
   onSeeAll?: () => void
+  priorityFirstRow?: boolean
 }
 
-export function MovieRow({ title, items, onSelect, onSeeAll }: Props) {
+export function MovieRow({ title, items, onSelect, onSeeAll, priorityFirstRow = false }: Props) {
   const scrollerRef = useRef<HTMLDivElement>(null)
 
   const scrollBy = (dir: number) => {
@@ -49,8 +50,14 @@ export function MovieRow({ title, items, onSelect, onSeeAll }: Props) {
           ref={scrollerRef}
           className="no-scrollbar flex gap-3.5 overflow-x-auto scroll-smooth px-4 pb-2 pt-1 sm:px-6 lg:px-10"
         >
-          {items.map((m) => (
-            <MovieCard key={m.source + m.slug} movie={m} onClick={onSelect} compact />
+          {items.map((m, idx) => (
+            <MovieCard
+              key={m.source + m.slug}
+              movie={m}
+              onClick={onSelect}
+              compact
+              priority={priorityFirstRow && idx < 6}
+            />
           ))}
         </div>
 

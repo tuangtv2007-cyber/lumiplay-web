@@ -1,32 +1,45 @@
-import { useState } from 'react'
-import { Play } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Film, Play } from 'lucide-react'
 import type { MovieItem } from '../types/movie'
 
 interface Props {
   movie: MovieItem
   onClick: (movie: MovieItem) => void
   compact?: boolean
+  priority?: boolean
 }
 
-export function MovieCard({ movie, onClick, compact }: Props) {
-  const [imgSrc, setImgSrc] = useState(movie.posterUrl || movie.thumbUrl)
+export function MovieCard({ movie, onClick, compact, priority = false }: Props) {
+  const initialSrc = movie.posterUrl || movie.thumbUrl || ''
+  const [imgSrc, setImgSrc] = useState(initialSrc)
   const [loaded, setLoaded] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState(!initialSrc)
+
+  useEffect(() => {
+    const next = movie.posterUrl || movie.thumbUrl || ''
+    setImgSrc(next)
+    setLoaded(false)
+    setFailed(!next)
+  }, [movie.slug, movie.posterUrl, movie.thumbUrl])
 
   return (
     <button
       onClick={() => onClick(movie)}
       className={`group relative flex flex-col text-left focus:outline-none ${compact ? 'w-32 shrink-0 sm:w-40 md:w-44' : 'w-full'}`}
     >
-      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#141826] ring-1 ring-white/10 transition-all duration-300 ease-out will-change-transform group-hover:-translate-y-1.5 group-hover:shadow-[0_14px_30px_-8px_rgba(245,196,81,0.28)] group-hover:ring-[#F5C451]/80">
+      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#181D2E] ring-1 ring-white/10 transition-all duration-300 ease-out will-change-transform group-hover:-translate-y-1.5 group-hover:shadow-[0_14px_30px_-8px_rgba(245,196,81,0.28)] group-hover:ring-[#F5C451]/80">
         {!loaded && !failed && (
-          <div className="absolute inset-0 animate-pulse bg-gradient-to-br from-[#1A1F33] via-[#121524] to-[#1A1F33]" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 animate-pulse bg-gradient-to-br from-[#232940] via-[#181D2E] to-[#232940]">
+            <Film size={24} className="text-white/25" />
+            <div className="h-2 w-16 rounded-full bg-white/10" />
+          </div>
         )}
         {imgSrc && !failed ? (
           <img
             src={imgSrc}
             alt={movie.name}
-            loading="lazy"
+            loading={priority ? 'eager' : 'lazy'}
+            fetchPriority={priority ? 'high' : 'auto'}
             decoding="async"
             onLoad={() => setLoaded(true)}
             onError={() => {
@@ -43,9 +56,9 @@ export function MovieCard({ movie, onClick, compact }: Props) {
             }`}
           />
         ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#171B2E] to-[#0D101B] p-3 text-center">
-            <img src="/icon-512.png" alt="" className="mb-2 h-8 w-8 opacity-40" />
-            <span className="line-clamp-2 text-[11px] font-medium text-white/45">{movie.name}</span>
+          <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#1C2136] to-[#0E1220] p-3 text-center">
+            <img src="/icon-512.png" alt="LumiPlay" className="mb-2 h-9 w-9 rounded-lg opacity-65 shadow" />
+            <span className="line-clamp-3 text-[11px] font-semibold leading-snug text-white/70">{movie.name}</span>
           </div>
         )}
 

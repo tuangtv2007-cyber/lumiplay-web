@@ -6,15 +6,25 @@ export function proxyUrl(url: string, referer = ''): string {
   return `/api/proxy?${params.toString()}`
 }
 
-async function fetchJson<T>(url: string, referer = ''): Promise<T> {
-  const res = await fetch(proxyUrl(url, referer))
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+async function fetchWithTimeout(url: string, referer = '', timeoutMs = 10000): Promise<Response> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const res = await fetch(proxyUrl(url, referer), { signal: controller.signal })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return res
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function fetchJson<T>(url: string, referer = '', timeoutMs = 10000): Promise<T> {
+  const res = await fetchWithTimeout(url, referer, timeoutMs)
   return res.json() as Promise<T>
 }
 
-async function fetchText(url: string, referer = ''): Promise<string> {
-  const res = await fetch(proxyUrl(url, referer))
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+async function fetchText(url: string, referer = '', timeoutMs = 10000): Promise<string> {
+  const res = await fetchWithTimeout(url, referer, timeoutMs)
   return res.text()
 }
 

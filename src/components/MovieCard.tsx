@@ -29,9 +29,15 @@ export function MovieCard({ movie, onClick, compact, priority = false }: Props) 
     }
   }, [movie.slug, movie.posterUrl, movie.thumbUrl])
 
-  const badgeText = /trailer|sắp chiếu/i.test(movie.episodeCurrent || '')
+  const rawEp = (movie.episodeCurrent || '').trim()
+  const isMisleadingSingleEp =
+    /^tập\s*[12]$/i.test(rawEp) &&
+    /harry potter|avengers|hòn đá phù thủy|hồi kết|vô cực|spider-man|người nhện/i.test(`${movie.name} ${movie.originName || ''}`)
+  const badgeText = /trailer|sắp chiếu/i.test(rawEp)
     ? 'Sắp chiếu'
-    : movie.episodeCurrent || movie.quality
+    : isMisleadingSingleEp || /^full$/i.test(rawEp)
+      ? movie.quality || 'HD'
+      : rawEp || movie.quality
 
   return (
     <button

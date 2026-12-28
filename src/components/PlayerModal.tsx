@@ -168,7 +168,7 @@ export function PlayerModal({
     return m ? String(Number(m[0])) : (name || '').trim().toLowerCase()
   }
 
-  const handleQuickSwitchSource = (srcId: MovieDetail['source'], svs: EpisodeServer[]) => {
+  const handleQuickSwitchSource = (srcId: MovieDetail['source'], svs: EpisodeServer[], customToast?: string) => {
     if (srcId === activeSource || svs.length === 0) return
     const curSec = videoRef.current?.currentTime || currentTime || 0
     // NEVER overwrite a valid saved resume timestamp with 0 during auto-redirect (e.g. N3 ad-block)
@@ -186,8 +186,8 @@ export function PlayerModal({
     setEpIdx(nextEp)
     const label =
       srcId === 'vsmov' ? 'N1' : srcId === 'phimapi' ? 'N2' : srcId === 'nguonc' ? 'N3' : srcId === 'motphim' ? 'N4' : srcId === 'cobephim' ? 'N5' : 'N6'
-    setHudToast(`Đã chuyển sang nguồn ${label}`)
-    window.setTimeout(() => setHudToast(null), 1800)
+    setHudToast(customToast || `Đã chuyển sang nguồn ${label}`)
+    window.setTimeout(() => setHudToast(null), customToast ? 3200 : 1800)
   }
 
   // 9-second loading timeout watchdog: auto-switch to next clean source or show Retry
@@ -201,9 +201,7 @@ export function PlayerModal({
       const curLabel =
         activeSource === 'vsmov' ? 'N1' : activeSource === 'phimapi' ? 'N2' : activeSource === 'nguonc' ? 'N3' : activeSource === 'motphim' ? 'N4' : activeSource === 'cobephim' ? 'N5' : 'N6'
       if (nextClean) {
-        handleQuickSwitchSource(nextClean.id, nextClean.svs)
-        setHudToast(`Nguồn ${curLabel} chậm, đã chuyển sang nguồn ${nextClean.label}`)
-        window.setTimeout(() => setHudToast(null), 2800)
+        handleQuickSwitchSource(nextClean.id, nextClean.svs, `Nguồn ${curLabel} chậm, đã chuyển sang nguồn ${nextClean.label}`)
       } else {
         setLoading(false)
         setError(`Nguồn ${curLabel} phản hồi quá lâu (>9s). Vui lòng thử lại hoặc chọn nguồn khác.`)
@@ -257,9 +255,7 @@ export function PlayerModal({
           // Block ad-bearing embed iframes (e.g. VSbet gambling ads in NguonC) and auto-fallback to clean source if available
           const cleanAlt = sourceList.find((s) => s.id !== activeSource && s.id !== 'nguonc' && s.svs.length > 0)
           if (isAdEmbed && cleanAlt) {
-            handleQuickSwitchSource(cleanAlt.id, cleanAlt.svs)
-            setHudToast(`Đã bỏ qua quảng cáo nguồn ngoài → chuyển sang ${cleanAlt.label} sạch`)
-            window.setTimeout(() => setHudToast(null), 2600)
+            handleQuickSwitchSource(cleanAlt.id, cleanAlt.svs, `Đã bỏ qua quảng cáo nguồn ngoài → chuyển sang ${cleanAlt.label} sạch`)
             return
           }
           setError(

@@ -37,9 +37,10 @@ export interface CachedSources {
 }
 
 const sourceCache = new Map<string, CachedSources>()
+let lastPlayedSources: { slug: string; sources: CachedSources } | null = null
 
 export function getCachedMovieSources(slug: string): CachedSources | undefined {
-  return sourceCache.get(slug)
+  return sourceCache.get(slug) || (lastPlayedSources && lastPlayedSources.slug === slug ? lastPlayedSources.sources : lastPlayedSources?.sources)
 }
 
 function normStr(s: string): string {
@@ -301,7 +302,22 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
       }
     })()
 
-    return () => {
+    const launchPlay = (epIndex: number, startSec: number) => {
+    const snap: CachedSources = {
+      vsmov: vsmovServers,
+      phimapi: phimapiServers,
+      nguonc: nguoncServers,
+      motphim: motphimServers,
+      cobephim: cobephimServers,
+      mephim: mephimServers,
+    }
+    sourceCache.set(movie.slug, snap)
+    if (d.slug) sourceCache.set(d.slug, snap)
+    lastPlayedSources = { slug: d.slug || movie.slug, sources: snap }
+    onPlay({ ...d, source: activeSource }, servers, selectedServer, epIndex, startSec)
+  }
+
+  return () => {
       cancelled = true
     }
   }, [movie.slug, movie.source])
@@ -343,21 +359,28 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
       ])
       if (cancelled) return
       const curNameNorm = normStr(detail?.name || movie.name)
+      const curOriginNorm = normStr(detail?.originName || movie.originName || '')
+      const parodyRx = /\b(?:grimm|farce wars|parody|spoof)\b|chiến binh cổ đại|chiến tranh hài hước/i
 
-      // 1. Strict franchise/series matches: title or originName MUST contain the full baseName (prevents single-word noise!)
+      // 1. Strict franchise/series matches: title or originName MUST contain full baseName, exclude self & parodies
       const franchiseMatches = [...seriesPa, ...seriesVs].filter((m) => {
-        if (!m.slug || m.slug === movie.slug) return false
+        if (!m.slug || m.slug === movie.slug || m.slug === detail?.slug) return false
         const nk = normStr(m.name)
         const ok = normStr(m.originName || '')
-        if (nk === curNameNorm) return false
+        if (nk === curNameNorm || (curOriginNorm && ok && ok === curOriginNorm)) return false
+        if (parodyRx.test(`${m.name} ${m.originName || ''}`)) return false
         return normBase.length >= 4 && (nk.includes(normBase) || ok.includes(normBase))
       })
 
-      // 2. Same-genre matches (filter out anime/kids cartoons when current movie is live-action)
-      const animeNoiseRx = /haikyu|solo leveling|conan|patlabor|one piece|naruto|doraemon|pokemon|frieren|pháp sư tiễn táng/i
+      // 2. Same-genre matches (filter out anime/tokusatsu/kids fantasy when current movie is live-action)
+      const animeNoiseRx =
+        /haikyu|solo leveling|conan|patlabor|one piece|naruto|doraemon|pokemon|frieren|pháp sư|viên ngọc của thần|hiệp sĩ mặt nạ|kamen rider|percy jackson|anime|hoạt hình/i
       const genreMatches = genreRes.filter((m) => {
-        if (!m.slug || m.slug === movie.slug) return false
-        if (normStr(m.name) === curNameNorm) return false
+        if (!m.slug || m.slug === movie.slug || m.slug === detail?.slug) return false
+        const nk = normStr(m.name)
+        const ok = normStr(m.originName || '')
+        if (nk === curNameNorm || (curOriginNorm && ok && ok === curOriginNorm)) return false
+        if (parodyRx.test(`${m.name} ${m.originName || ''}`)) return false
         if (!isCurrentAnime && animeNoiseRx.test(`${m.name} ${m.originName || ''}`)) return false
         return true
       })
@@ -367,7 +390,22 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
       setRelatedMovies(deduped)
     })()
 
-    return () => {
+    const launchPlay = (epIndex: number, startSec: number) => {
+    const snap: CachedSources = {
+      vsmov: vsmovServers,
+      phimapi: phimapiServers,
+      nguonc: nguoncServers,
+      motphim: motphimServers,
+      cobephim: cobephimServers,
+      mephim: mephimServers,
+    }
+    sourceCache.set(movie.slug, snap)
+    if (d.slug) sourceCache.set(d.slug, snap)
+    lastPlayedSources = { slug: d.slug || movie.slug, sources: snap }
+    onPlay({ ...d, source: activeSource }, servers, selectedServer, epIndex, startSec)
+  }
+
+  return () => {
       cancelled = true
     }
   }, [movie.slug, detail?.name, detail?.categories?.[0]])
@@ -388,7 +426,22 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
   const currentEps = servers[selectedServer]?.serverData || []
 
   if (loading) {
-    return (
+    const launchPlay = (epIndex: number, startSec: number) => {
+    const snap: CachedSources = {
+      vsmov: vsmovServers,
+      phimapi: phimapiServers,
+      nguonc: nguoncServers,
+      motphim: motphimServers,
+      cobephim: cobephimServers,
+      mephim: mephimServers,
+    }
+    sourceCache.set(movie.slug, snap)
+    if (d.slug) sourceCache.set(d.slug, snap)
+    lastPlayedSources = { slug: d.slug || movie.slug, sources: snap }
+    onPlay({ ...d, source: activeSource }, servers, selectedServer, epIndex, startSec)
+  }
+
+  return (
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="h-9 w-9 animate-spin rounded-full border-4 border-[#F5C451] border-t-transparent" />
       </div>
@@ -404,6 +457,21 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
     thumbUrl: movie.thumbUrl,
     categories: [],
     source: movie.source,
+  }
+
+  const launchPlay = (epIndex: number, startSec: number) => {
+    const snap: CachedSources = {
+      vsmov: vsmovServers,
+      phimapi: phimapiServers,
+      nguonc: nguoncServers,
+      motphim: motphimServers,
+      cobephim: cobephimServers,
+      mephim: mephimServers,
+    }
+    sourceCache.set(movie.slug, snap)
+    if (d.slug) sourceCache.set(d.slug, snap)
+    lastPlayedSources = { slug: d.slug || movie.slug, sources: snap }
+    onPlay({ ...d, source: activeSource }, servers, selectedServer, epIndex, startSec)
   }
 
   return (
@@ -462,7 +530,7 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
               disabled={currentEps.length === 0}
               onClick={() => {
                 const epIdx = saved ? Math.max(0, currentEps.findIndex((e) => e.slug === saved.episodeSlug)) : 0
-                onPlay({ ...d, source: activeSource }, servers, selectedServer, epIdx, saved?.positionSec || 0)
+                launchPlay(epIdx, saved?.positionSec || 0)
               }}
               className="inline-flex items-center gap-2 rounded-xl bg-[#F5C451] px-6 py-3 text-sm font-bold text-[#0A0A14] shadow-lg transition hover:brightness-110 disabled:opacity-40"
             >
@@ -487,7 +555,22 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
           {d.content && (() => {
             const cleanText = d.content.replace(/vũ trũ/gi, 'vũ trụ').trim()
             const isVi = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(cleanText)
-            return (
+            const launchPlay = (epIndex: number, startSec: number) => {
+    const snap: CachedSources = {
+      vsmov: vsmovServers,
+      phimapi: phimapiServers,
+      nguonc: nguoncServers,
+      motphim: motphimServers,
+      cobephim: cobephimServers,
+      mephim: mephimServers,
+    }
+    sourceCache.set(movie.slug, snap)
+    if (d.slug) sourceCache.set(d.slug, snap)
+    lastPlayedSources = { slug: d.slug || movie.slug, sources: snap }
+    onPlay({ ...d, source: activeSource }, servers, selectedServer, epIndex, startSec)
+  }
+
+  return (
               <div className="space-y-1">
                 {!isVi && (
                   <p className="text-[11px] font-medium text-amber-300/80">
@@ -641,16 +724,37 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
             if (currentEps.length === 0 || isSingleFull) return null
             const CHUNK = 50
             const q = epSearch.trim().toLowerCase()
-            const filteredWithIdx = currentEps
-              .map((ep, idx) => ({ ep, idx }))
-              .filter(({ ep }) => !q || ep.name.toLowerCase().includes(q))
-            const totalChunks = Math.ceil(currentEps.length / CHUNK)
+            const epNumOf = (name: string) => {
+              const m = (name || '').match(/\d+/)
+              return m ? Number(m[0]) : Number.MAX_SAFE_INTEGER
+            }
+            // Sort episodes ascending by numeric episode number so 1-50 ALWAYS contains Ep 1..50!
+            const sortedWithIdx = currentEps
+              .map((ep, idx) => ({ ep, idx, num: epNumOf(ep.name) }))
+              .sort((a, b) => a.num - b.num)
+            const filteredWithIdx = sortedWithIdx.filter(({ ep }) => !q || ep.name.toLowerCase().includes(q))
+            const totalChunks = Math.ceil(sortedWithIdx.length / CHUNK)
             const safeRange = Math.min(epRangeIdx, Math.max(0, totalChunks - 1))
             const visibleEps = q
               ? filteredWithIdx.slice(0, 60)
               : filteredWithIdx.slice(safeRange * CHUNK, (safeRange + 1) * CHUNK)
 
-            return (
+            const launchPlay = (epIndex: number, startSec: number) => {
+    const snap: CachedSources = {
+      vsmov: vsmovServers,
+      phimapi: phimapiServers,
+      nguonc: nguoncServers,
+      motphim: motphimServers,
+      cobephim: cobephimServers,
+      mephim: mephimServers,
+    }
+    sourceCache.set(movie.slug, snap)
+    if (d.slug) sourceCache.set(d.slug, snap)
+    lastPlayedSources = { slug: d.slug || movie.slug, sources: snap }
+    onPlay({ ...d, source: activeSource }, servers, selectedServer, epIndex, startSec)
+  }
+
+  return (
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-white/60">
@@ -671,7 +775,22 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
                     {Array.from({ length: totalChunks }).map((_, ci) => {
                       const start = ci * CHUNK + 1
                       const end = Math.min((ci + 1) * CHUNK, currentEps.length)
-                      return (
+                      const launchPlay = (epIndex: number, startSec: number) => {
+    const snap: CachedSources = {
+      vsmov: vsmovServers,
+      phimapi: phimapiServers,
+      nguonc: nguoncServers,
+      motphim: motphimServers,
+      cobephim: cobephimServers,
+      mephim: mephimServers,
+    }
+    sourceCache.set(movie.slug, snap)
+    if (d.slug) sourceCache.set(d.slug, snap)
+    lastPlayedSources = { slug: d.slug || movie.slug, sources: snap }
+    onPlay({ ...d, source: activeSource }, servers, selectedServer, epIndex, startSec)
+  }
+
+  return (
                         <button
                           key={ci}
                           onClick={() => setEpRangeIdx(ci)}
@@ -691,7 +810,7 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
                   {visibleEps.map(({ ep, idx }) => (
                     <button
                       key={ep.slug + idx}
-                      onClick={() => onPlay({ ...d, source: activeSource }, servers, selectedServer, idx, 0)}
+                      onClick={() => launchPlay(idx, 0)}
                       className="rounded-xl bg-[#141724] py-2 text-xs font-semibold text-white ring-1 ring-white/10 transition hover:bg-[#F5C451] hover:text-[#0A0A14]"
                     >
                       {ep.name}

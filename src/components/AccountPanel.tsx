@@ -1,5 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Check, Copy, LogIn, LogOut, RefreshCw, Shield, Smartphone, User, UserPlus, X } from 'lucide-react'
+
+function sanitizeUsername(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^a-z0-9_.-]/g, '')
+    .slice(0, 32)
+}
 import {
   type AuthUser,
   loginAccount,
@@ -503,132 +514,135 @@ export function HeaderAccountButton({ user, onUserChange, onSynced, onOpenProfil
         </div>
       )}
 
-      {showModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onClick={() => setShowModal(false)}
-        >
+      {showModal &&
+        createPortal(
           <div
-            className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#121524] p-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+            onClick={() => setShowModal(false)}
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white">
-                {mode === 'login' ? 'Đăng nhập LumiPlay' : 'Tạo tài khoản LumiPlay'}
-              </h3>
-              <button onClick={() => setShowModal(false)} className="rounded-lg p-1 text-white/60 hover:bg-white/10 hover:text-white">
-                <X size={18} />
-              </button>
-            </div>
-            <p className="mt-1 text-[11px] text-white/50">
-              {mode === 'register'
-                ? 'Tài khoản đầu tiên tạo sẽ tự động là Admin. Mỗi tài khoản có mã 4 số để đăng nhập nhanh trên TV/App.'
-                : 'Đăng nhập để đồng bộ lịch sử xem & phim yêu thích trên mọi thiết bị.'}
-            </p>
-            <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl bg-[#0A0A14] p-1">
-              <button
-                type="button"
-                onClick={() => { setMode('login'); setErr('') }}
-                className={`rounded-lg py-1.5 text-xs font-bold transition ${
-                  mode === 'login' ? 'bg-[#F5C451] text-[#0A0A14]' : 'text-white/65 hover:text-white'
-                }`}
-              >
-                Tài khoản & MK
-              </button>
-              <button
-                type="button"
-                onClick={() => { setMode('code'); setErr('') }}
-                className={`rounded-lg py-1.5 text-xs font-bold transition ${
-                  mode === 'code' ? 'bg-[#F5C451] text-[#0A0A14]' : 'text-white/65 hover:text-white'
-                }`}
-              >
-                Mã 4 số
-              </button>
-            </div>
+            <div
+              className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#121524] p-5 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold text-white">
+                  {mode === 'login' ? 'Đăng nhập LumiPlay' : mode === 'code' ? 'Đăng nhập bằng Mã 4 số' : 'Tạo tài khoản LumiPlay'}
+                </h3>
+                <button onClick={() => setShowModal(false)} className="rounded-lg p-1 text-white/60 hover:bg-white/10 hover:text-white">
+                  <X size={18} />
+                </button>
+              </div>
+              <p className="mt-1 text-[11px] text-white/50">
+                {mode === 'register'
+                  ? 'Tài khoản đầu tiên tạo sẽ tự động là Admin. Mỗi tài khoản có mã 4 số để đăng nhập nhanh trên TV/App.'
+                  : 'Đăng nhập để đồng bộ lịch sử xem & phim yêu thích trên mọi thiết bị.'}
+              </p>
 
-            <form onSubmit={handleSubmit} className="mt-3 space-y-3">
-              {mode === 'code' ? (
-                <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-white/70">Mã đăng nhập nhanh 4 số</label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={4}
-                    required
-                    value={quickCodeInput}
-                    onChange={(e) => setQuickCodeInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                    placeholder="VD: 4829"
-                    className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-center font-mono text-lg font-extrabold tracking-[0.35em] text-[#F5C451] placeholder-white/25 focus:border-[#F5C451] focus:outline-none"
-                  />
-                </div>
-              ) : (
-                <>
+              <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl bg-[#0A0A14] p-1">
+                <button
+                  type="button"
+                  onClick={() => { setMode('login'); setErr('') }}
+                  className={`rounded-lg py-1.5 text-xs font-bold transition ${
+                    mode === 'login' || mode === 'register' ? 'bg-[#F5C451] text-[#0A0A14]' : 'text-white/65 hover:text-white'
+                  }`}
+                >
+                  Tài khoản & MK
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setMode('code'); setErr('') }}
+                  className={`rounded-lg py-1.5 text-xs font-bold transition ${
+                    mode === 'code' ? 'bg-[#F5C451] text-[#0A0A14]' : 'text-white/65 hover:text-white'
+                  }`}
+                >
+                  Mã 4 số
+                </button>
+              </div>
+
+              <form onSubmit={handleSubmit} className="mt-3 space-y-3">
+                {mode === 'code' ? (
                   <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-white/70">Tên đăng nhập</label>
+                    <label className="mb-1 block text-[11px] font-semibold text-white/70">Mã đăng nhập nhanh 4 số</label>
                     <input
                       type="text"
+                      inputMode="numeric"
+                      maxLength={4}
                       required
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      placeholder="vd: tuan2007"
-                      className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
+                      value={quickCodeInput}
+                      onChange={(e) => setQuickCodeInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                      placeholder="VD: 4829"
+                      className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-center font-mono text-lg font-extrabold tracking-[0.35em] text-[#F5C451] placeholder-white/25 focus:border-[#F5C451] focus:outline-none"
                     />
                   </div>
-                  {mode === 'register' && (
+                ) : (
+                  <>
                     <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-white/70">Tên hiển thị</label>
+                      <label className="mb-1 block text-[11px] font-semibold text-white/70">Tên đăng nhập (không dấu, không cách)</label>
                       <input
                         type="text"
-                        value={displayName}
-                        onChange={(e) => setDisplayName(e.target.value)}
-                        placeholder="vd: Anh Tuấn"
+                        required
+                        value={username}
+                        onChange={(e) => setUsername(sanitizeUsername(e.target.value))}
+                        placeholder="vd: tuan2007"
                         className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
                       />
                     </div>
-                  )}
-                  <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-white/70">Mật khẩu</label>
-                    <input
-                      type="password"
-                      required
-                      minLength={4}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Tối thiểu 4 ký tự"
-                      className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
-                    />
-                  </div>
-                </>
-              )}
-              {err && <p className="text-xs font-medium text-red-400">{err}</p>}
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full rounded-xl bg-[#F5C451] py-2.5 text-sm font-extrabold text-[#0A0A14] transition hover:brightness-110 disabled:opacity-50"
-              >
-                {busy ? 'Đang xử lý...' : mode === 'register' ? 'Tạo tài khoản' : 'Đăng nhập'}
-              </button>
-            </form>
-            <div className="mt-4 text-center text-xs text-white/60">
-              {mode === 'login' ? (
-                <>
-                  Chưa có tài khoản?{' '}
-                  <button onClick={() => { setMode('register'); setErr('') }} className="font-bold text-[#F5C451] hover:underline">
-                    Tạo ngay
-                  </button>
-                </>
-              ) : (
-                <>
-                  Đã có tài khoản?{' '}
-                  <button onClick={() => { setMode('login'); setErr('') }} className="font-bold text-[#F5C451] hover:underline">
-                    Đăng nhập
-                  </button>
-                </>
-              )}
+                    {mode === 'register' && (
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-white/70">Tên hiển thị</label>
+                        <input
+                          type="text"
+                          value={displayName}
+                          onChange={(e) => setDisplayName(e.target.value)}
+                          placeholder="vd: Anh Tuấn"
+                          className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
+                        />
+                      </div>
+                    )}
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-white/70">Mật khẩu</label>
+                      <input
+                        type="password"
+                        required
+                        minLength={4}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Tối thiểu 4 ký tự"
+                        className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
+                      />
+                    </div>
+                  </>
+                )}
+                {err && <p className="text-xs font-medium text-red-400">{err}</p>}
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full rounded-xl bg-[#F5C451] py-2.5 text-sm font-extrabold text-[#0A0A14] transition hover:brightness-110 disabled:opacity-50"
+                >
+                  {busy ? 'Đang xử lý...' : mode === 'register' ? 'Tạo tài khoản' : 'Đăng nhập'}
+                </button>
+              </form>
+              <div className="mt-4 text-center text-xs text-white/60">
+                {mode === 'login' || mode === 'code' ? (
+                  <>
+                    Chưa có tài khoản?{' '}
+                    <button onClick={() => { setMode('register'); setErr('') }} className="font-bold text-[#F5C451] hover:underline">
+                      Tạo ngay
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    Đã có tài khoản?{' '}
+                    <button onClick={() => { setMode('login'); setErr('') }} className="font-bold text-[#F5C451] hover:underline">
+                      Đăng nhập
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   )
 }

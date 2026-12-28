@@ -243,10 +243,11 @@ export function AccountPanel({ user, onUserChange, onSynced, compact }: Props) {
             </div>
             <p className="mt-1 text-[11px] text-white/50">
               {mode === 'register'
-                ? 'Tài khoản đầu tiên tạo sẽ tự động là Admin. Mỗi tài khoản có mã 4 số để đăng nhập nhanh trên TV/App.'
+                ? 'Bạn có thể tạo tài khoản để lưu yêu thích và lịch sử xem của bạn. Nếu không muốn tạo tài khoản cũng vẫn có thể vào xem bình thường được.'
                 : 'Đăng nhập để đồng bộ lịch sử xem & phim yêu thích trên mọi thiết bị.'}
             </p>
 
+            {mode !== 'register' && (
             <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl bg-[#0A0A14] p-1">
               <button
                 type="button"
@@ -267,6 +268,7 @@ export function AccountPanel({ user, onUserChange, onSynced, compact }: Props) {
                 Mã 4 số
               </button>
             </div>
+            )}
 
             <form onSubmit={handleSubmit} className="mt-3 space-y-3">
               {mode === 'code' ? (
@@ -534,16 +536,17 @@ export function HeaderAccountButton({ user, onUserChange, onSynced, onOpenProfil
               </div>
               <p className="mt-1 text-[11px] text-white/50">
                 {mode === 'register'
-                  ? 'Tài khoản đầu tiên tạo sẽ tự động là Admin. Mỗi tài khoản có mã 4 số để đăng nhập nhanh trên TV/App.'
+                  ? 'Bạn có thể tạo tài khoản để lưu yêu thích và lịch sử xem của bạn. Nếu không muốn tạo tài khoản cũng vẫn có thể vào xem bình thường được.'
                   : 'Đăng nhập để đồng bộ lịch sử xem & phim yêu thích trên mọi thiết bị.'}
               </p>
 
+              {mode !== 'register' && (
               <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl bg-[#0A0A14] p-1">
                 <button
                   type="button"
                   onClick={() => { setMode('login'); setErr('') }}
                   className={`rounded-lg py-1.5 text-xs font-bold transition ${
-                    mode === 'login' || mode === 'register' ? 'bg-[#F5C451] text-[#0A0A14]' : 'text-white/65 hover:text-white'
+                    mode === 'login' ? 'bg-[#F5C451] text-[#0A0A14]' : 'text-white/65 hover:text-white'
                   }`}
                 >
                   Tài khoản & MK
@@ -558,6 +561,7 @@ export function HeaderAccountButton({ user, onUserChange, onSynced, onOpenProfil
                   Mã 4 số
                 </button>
               </div>
+              )}
 
               <form onSubmit={handleSubmit} className="mt-3 space-y-3">
                 {mode === 'code' ? (

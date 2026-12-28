@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Film, Play } from 'lucide-react'
 import type { MovieItem } from '../types/movie'
 
@@ -14,13 +14,30 @@ export function MovieCard({ movie, onClick, compact, priority = false }: Props) 
   const [imgSrc, setImgSrc] = useState(initialSrc)
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(!initialSrc)
+  const imgRef = useRef<HTMLImageElement>(null)
 
   useEffect(() => {
     const next = movie.posterUrl || movie.thumbUrl || ''
     setImgSrc(next)
-    setLoaded(false)
     setFailed(!next)
+    if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
+      setLoaded(true)
+    } else {
+      setLoaded(false)
+    }
   }, [movie.slug, movie.posterUrl, movie.thumbUrl])
+
+  useEffect(() => {
+    if (loaded || failed || !imgSrc) return
+    const t = window.setTimeout(() => {
+      if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
+        setLoaded(true)
+      } else {
+        setFailed(true)
+      }
+    }, 6000)
+    return () => window.clearTimeout(t)
+  }, [imgSrc, loaded, failed])
 
   return (
     <button
@@ -36,9 +53,10 @@ export function MovieCard({ movie, onClick, compact, priority = false }: Props) 
         )}
         {imgSrc && !failed ? (
           <img
+            ref={imgRef}
             src={imgSrc}
             alt={movie.name}
-            loading={priority ? 'eager' : 'lazy'}
+            loading="eager"
             fetchPriority={priority ? 'high' : 'auto'}
             decoding="async"
             onLoad={() => setLoaded(true)}

@@ -507,38 +507,32 @@ export function App() {
       getVsmovList('phim-bo', 1),
       getVsmovList('phim-le', 1),
       getVsmovCategory('hoat-hinh', 1),
-    ]).then(([latest, phimapi, trending, series, movies, anime]) => {
+      getVsmovCategory('hoat-hinh', 2),
+    ]).then(([latest, phimapi, trending, series, movies, anime1, anime2]) => {
       if (cancelled) return
       const cleanLatest = dedupeMovies([...latest, ...phimapi]).filter((m) => !isUnreleasedMovie(m))
       const cleanTrending = dedupeMovies(trending).filter((m) => !isUnreleasedMovie(m))
       const cleanSeries = dedupeMovies(series).filter((m) => !isUnreleasedMovie(m))
       const cleanMovies = dedupeMovies(movies).filter((m) => !isUnreleasedMovie(m))
-      const cleanAnime = dedupeMovies(anime).filter((m) => !isUnreleasedMovie(m))
+      const cleanAnime = dedupeMovies([...anime1, ...anime2]).filter((m) => !isUnreleasedMovie(m))
 
-      // Keep each Home section distinct by preferring movies not already shown in earlier sections
+      // Keep Hero Banner & every Home section strictly distinct (0 cross-section duplicates)
       const usedKeys = new Set<string>()
       const pickDistinct = (list: MovieItem[], limit = 14): MovieItem[] => {
-        const fresh: MovieItem[] = []
-        const reused: MovieItem[] = []
+        const chosen: MovieItem[] = []
         for (const m of list) {
           const k = normalizeCompactKey(m.originName || m.name)
-          if (!k) continue
-          if (!usedKeys.has(k)) {
-            fresh.push(m)
-          } else {
-            reused.push(m)
-          }
-        }
-        const chosen = fresh.length >= 8 ? fresh.slice(0, limit) : [...fresh, ...reused].slice(0, limit)
-        for (const m of chosen) {
-          const k = normalizeCompactKey(m.originName || m.name)
-          if (k) usedKeys.add(k)
+          if (!k || usedKeys.has(k)) continue
+          usedKeys.add(k)
+          chosen.push(m)
+          if (chosen.length >= limit) break
         }
         return chosen
       }
 
       const heroPool = (cleanTrending.length > 0 ? cleanTrending : cleanLatest).filter((m) => m.thumbUrl || m.posterUrl)
-      setHeroMovies(heroPool.slice(0, 6))
+      const heroItems = pickDistinct(heroPool, 6)
+      setHeroMovies(heroItems)
 
       const secLatest = pickDistinct(cleanLatest, 14)
       const secTrending = pickDistinct(cleanTrending, 14)
@@ -547,7 +541,7 @@ export function App() {
       const secAnime = pickDistinct(cleanAnime, 14)
 
       setHomeSections([
-        { title: 'Mới Cập Nhật', cat: 'phim-moi-cap-nhhat', items: secLatest },
+        { title: 'Mới Cập Nhật', cat: 'phim-moi-cap-nhat', items: secLatest },
         { title: 'Đang Thịnh Hành', cat: 'thinh-hanh', items: secTrending },
         { title: 'Phim Bộ Tuyển Chọn', cat: 'phim-bo', items: secSeries },
         { title: 'Phim Lẻ Đặc Sắc', cat: 'phim-le', items: secMovies },
@@ -584,6 +578,11 @@ export function App() {
     loader.then(({ items, totalPages }) => {
       if (!cancelled) {
         let finalItems = dedupeMovies(items)
+        if (browseGenre === 'hanh-dong' || browseCat === 'hanh-dong') {
+          finalItems = finalItems.filter(
+            (m) => !/kỷ niệm|trở lại hogwarts|hậu trường|reunion|anniversary/i.test(`${m.name} ${m.originName || ''}`)
+          )
+        }
         if (browseYear && !(!browseGenre && !browseCountry)) {
           finalItems = finalItems.filter((m) => String(m.year || '') === browseYear)
         }

@@ -7,6 +7,7 @@ import {
   pullCloudUserData,
   pushCloudFavoritesBatch,
   pushCloudHistory,
+  quickLoginWithCode,
   registerAccount,
   rotateQuickCode,
 } from '../api/authSync'
@@ -21,10 +22,11 @@ interface Props {
 
 export function AccountPanel({ user, onUserChange, onSynced, compact }: Props) {
   const [showModal, setShowModal] = useState(false)
-  const [mode, setMode] = useState<'login' | 'register'>('login')
+  const [mode, setMode] = useState<'login' | 'code' | 'register'>('login')
   const [username, setUsername] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [password, setPassword] = useState('')
+  const [quickCodeInput, setQuickCodeInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [copiedCode, setCopiedCode] = useState(false)
@@ -52,10 +54,13 @@ export function AccountPanel({ user, onUserChange, onSynced, compact }: Props) {
       const u =
         mode === 'register'
           ? await registerAccount(username, password, displayName || username)
-          : await loginAccount(username, password)
+          : mode === 'code'
+            ? await quickLoginWithCode(quickCodeInput)
+            : await loginAccount(username, password)
       onUserChange(u)
       setShowModal(false)
       setPassword('')
+      setQuickCodeInput('')
       await syncAfterAuth()
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : 'Đăng nhập thất bại')
@@ -231,49 +236,88 @@ export function AccountPanel({ user, onUserChange, onSynced, compact }: Props) {
                 : 'Đăng nhập để đồng bộ lịch sử xem & phim yêu thích trên mọi thiết bị.'}
             </p>
 
-            <form onSubmit={handleSubmit} className="mt-4 space-y-3">
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-white/70">Tên đăng nhập</label>
-                <input
-                  type="text"
-                  required
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="vd: tuan2007"
-                  className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
-                />
-              </div>
-              {mode === 'register' && (
+            <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl bg-[#0A0A14] p-1">
+              <button
+                type="button"
+                onClick={() => { setMode('login'); setErr('') }}
+                className={`rounded-lg py-1.5 text-xs font-bold transition ${
+                  mode === 'login' ? 'bg-[#F5C451] text-[#0A0A14]' : 'text-white/65 hover:text-white'
+                }`}
+              >
+                Tài khoản & MK
+              </button>
+              <button
+                type="button"
+                onClick={() => { setMode('code'); setErr('') }}
+                className={`rounded-lg py-1.5 text-xs font-bold transition ${
+                  mode === 'code' ? 'bg-[#F5C451] text-[#0A0A14]' : 'text-white/65 hover:text-white'
+                }`}
+              >
+                Mã 4 số
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="mt-3 space-y-3">
+              {mode === 'code' ? (
                 <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-white/70">Tên hiển thị</label>
+                  <label className="mb-1 block text-[11px] font-semibold text-white/70">Mã đăng nhập nhanh 4 số</label>
                   <input
                     type="text"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="vd: Anh Tuấn"
-                    className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
+                    inputMode="numeric"
+                    maxLength={4}
+                    required
+                    value={quickCodeInput}
+                    onChange={(e) => setQuickCodeInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="VD: 4829"
+                    className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-center font-mono text-lg font-extrabold tracking-[0.35em] text-[#F5C451] placeholder-white/25 focus:border-[#F5C451] focus:outline-none"
                   />
                 </div>
+              ) : (
+                <>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-white/70">Tên đăng nhập</label>
+                    <input
+                      type="text"
+                      required
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      placeholder="vd: tuan2007"
+                      className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
+                    />
+                  </div>
+                  {mode === 'register' && (
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-white/70">Tên hiển thị</label>
+                      <input
+                        type="text"
+                        value={displayName}
+                        onChange={(e) => setDisplayName(e.target.value)}
+                        placeholder="vd: Anh Tuấn"
+                        className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
+                      />
+                    </div>
+                  )}
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-white/70">Mật khẩu</label>
+                    <input
+                      type="password"
+                      required
+                      minLength={4}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Tối thiểu 4 ký tự"
+                      className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
+                    />
+                  </div>
+                </>
               )}
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-white/70">Mật khẩu</label>
-                <input
-                  type="password"
-                  required
-                  minLength={4}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Tối thiểu 4 ký tự"
-                  className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
-                />
-              </div>
               {err && <p className="text-xs font-medium text-red-400">{err}</p>}
               <button
                 type="submit"
                 disabled={busy}
                 className="w-full rounded-xl bg-[#F5C451] py-2.5 text-sm font-extrabold text-[#0A0A14] transition hover:brightness-110 disabled:opacity-50"
               >
-                {busy ? 'Đang xử lý...' : mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}
+                {busy ? 'Đang xử lý...' : mode === 'register' ? 'Tạo tài khoản' : 'Đăng nhập'}
               </button>
             </form>
 
@@ -312,10 +356,11 @@ interface HeaderBtnProps {
 export function HeaderAccountButton({ user, onUserChange, onSynced, onOpenProfile, onOpenSettings }: HeaderBtnProps) {
   const [openMenu, setOpenMenu] = useState(false)
   const [showModal, setShowModal] = useState(false)
-  const [mode, setMode] = useState<'login' | 'register'>('login')
+  const [mode, setMode] = useState<'login' | 'code' | 'register'>('login')
   const [username, setUsername] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [password, setPassword] = useState('')
+  const [quickCodeInput, setQuickCodeInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [copied, setCopied] = useState(false)
@@ -480,49 +525,88 @@ export function HeaderAccountButton({ user, onUserChange, onSynced, onOpenProfil
                 ? 'Tài khoản đầu tiên tạo sẽ tự động là Admin. Mỗi tài khoản có mã 4 số để đăng nhập nhanh trên TV/App.'
                 : 'Đăng nhập để đồng bộ lịch sử xem & phim yêu thích trên mọi thiết bị.'}
             </p>
-            <form onSubmit={handleSubmit} className="mt-4 space-y-3">
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-white/70">Tên đăng nhập</label>
-                <input
-                  type="text"
-                  required
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="vd: tuan2007"
-                  className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
-                />
-              </div>
-              {mode === 'register' && (
+            <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl bg-[#0A0A14] p-1">
+              <button
+                type="button"
+                onClick={() => { setMode('login'); setErr('') }}
+                className={`rounded-lg py-1.5 text-xs font-bold transition ${
+                  mode === 'login' ? 'bg-[#F5C451] text-[#0A0A14]' : 'text-white/65 hover:text-white'
+                }`}
+              >
+                Tài khoản & MK
+              </button>
+              <button
+                type="button"
+                onClick={() => { setMode('code'); setErr('') }}
+                className={`rounded-lg py-1.5 text-xs font-bold transition ${
+                  mode === 'code' ? 'bg-[#F5C451] text-[#0A0A14]' : 'text-white/65 hover:text-white'
+                }`}
+              >
+                Mã 4 số
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="mt-3 space-y-3">
+              {mode === 'code' ? (
                 <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-white/70">Tên hiển thị</label>
+                  <label className="mb-1 block text-[11px] font-semibold text-white/70">Mã đăng nhập nhanh 4 số</label>
                   <input
                     type="text"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="vd: Anh Tuấn"
-                    className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
+                    inputMode="numeric"
+                    maxLength={4}
+                    required
+                    value={quickCodeInput}
+                    onChange={(e) => setQuickCodeInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="VD: 4829"
+                    className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-center font-mono text-lg font-extrabold tracking-[0.35em] text-[#F5C451] placeholder-white/25 focus:border-[#F5C451] focus:outline-none"
                   />
                 </div>
+              ) : (
+                <>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-white/70">Tên đăng nhập</label>
+                    <input
+                      type="text"
+                      required
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      placeholder="vd: tuan2007"
+                      className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
+                    />
+                  </div>
+                  {mode === 'register' && (
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-white/70">Tên hiển thị</label>
+                      <input
+                        type="text"
+                        value={displayName}
+                        onChange={(e) => setDisplayName(e.target.value)}
+                        placeholder="vd: Anh Tuấn"
+                        className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
+                      />
+                    </div>
+                  )}
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-white/70">Mật khẩu</label>
+                    <input
+                      type="password"
+                      required
+                      minLength={4}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Tối thiểu 4 ký tự"
+                      className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
+                    />
+                  </div>
+                </>
               )}
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-white/70">Mật khẩu</label>
-                <input
-                  type="password"
-                  required
-                  minLength={4}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Tối thiểu 4 ký tự"
-                  className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
-                />
-              </div>
               {err && <p className="text-xs font-medium text-red-400">{err}</p>}
               <button
                 type="submit"
                 disabled={busy}
                 className="w-full rounded-xl bg-[#F5C451] py-2.5 text-sm font-extrabold text-[#0A0A14] transition hover:brightness-110 disabled:opacity-50"
               >
-                {busy ? 'Đang xử lý...' : mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}
+                {busy ? 'Đang xử lý...' : mode === 'register' ? 'Tạo tài khoản' : 'Đăng nhập'}
               </button>
             </form>
             <div className="mt-4 text-center text-xs text-white/60">

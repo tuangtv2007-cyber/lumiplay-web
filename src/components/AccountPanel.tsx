@@ -129,19 +129,17 @@ export function AccountPanel({ user, onUserChange, onSynced, compact }: Props) {
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-white/55">@{user.username} • Đang đồng bộ lịch sử & yêu thích</p>
+                <p className="flex items-center gap-1.5 text-xs text-white/55">
+                  <span>@{user.username}</span>
+                  <span>•</span>
+                  <span className="inline-flex items-center gap-1 text-emerald-400">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Tự động đồng bộ
+                  </span>
+                </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                onClick={handleManualCloudSync}
-                disabled={syncingCloud}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20 disabled:opacity-50"
-              >
-                <RefreshCw size={14} className={syncingCloud ? 'animate-spin' : ''} />
-                Đồng bộ
-              </button>
               <button
                 onClick={handleLogout}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-red-500/15 px-3 py-2 text-xs font-semibold text-red-300 transition hover:bg-red-500/25"

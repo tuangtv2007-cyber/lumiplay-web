@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, LogIn, LogOut, RefreshCw, Shield, Smartphone, User, UserPlus, X } from 'lucide-react'
 import {
   type AuthUser,
@@ -298,5 +298,253 @@ export function AccountPanel({ user, onUserChange, onSynced, compact }: Props) {
         </div>
       )}
     </>
+  )
+}
+
+interface HeaderBtnProps {
+  user: AuthUser | null
+  onUserChange: (u: AuthUser | null) => void
+  onSynced?: () => void
+  onOpenProfile: () => void
+  onOpenSettings: () => void
+}
+
+export function HeaderAccountButton({ user, onUserChange, onSynced, onOpenProfile, onOpenSettings }: HeaderBtnProps) {
+  const [openMenu, setOpenMenu] = useState(false)
+  const [showModal, setShowModal] = useState(false)
+  const [mode, setMode] = useState<'login' | 'register'>('login')
+  const [username, setUsername] = useState('')
+  const [displayName, setDisplayName] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [copied, setCopied] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!openMenu) return
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpenMenu(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenu(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [openMenu])
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setErr('')
+    setBusy(true)
+    try {
+      const u =
+        mode === 'register'
+          ? await registerAccount(username, password, displayName || username)
+          : await loginAccount(username, password)
+      onUserChange(u)
+      setShowModal(false)
+      setPassword('')
+      pushCloudHistory(loadHistory())
+      pushCloudFavoritesBatch(loadFavorites())
+      const cloud = await pullCloudUserData()
+      if (cloud) mergeCloudDataIntoLocal(cloud.history, cloud.favorites)
+      onSynced?.()
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : 'Đăng nhập thất bại')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div ref={menuRef} className="relative">
+      {user ? (
+        <button
+          onClick={() => setOpenMenu((v) => !v)}
+          className="flex items-center gap-2 rounded-xl bg-white/10 px-3 py-1.5 text-left ring-1 ring-[#F5C451]/45 transition hover:bg-white/15"
+        >
+          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#F5C451] text-[#0A0A14]">
+            {user.role === 'admin' ? <Shield size={14} /> : <User size={14} />}
+          </div>
+          <div className="hidden leading-tight sm:block">
+            <span className="block max-w-[96px] truncate text-xs font-bold text-white">{user.displayName}</span>
+            <span className="block text-[10px] font-semibold text-[#F5C451]">
+              {user.role === 'admin' ? 'ADMIN' : `Mã ${user.quickCode}`}
+            </span>
+          </div>
+        </button>
+      ) : (
+        <button
+          onClick={() => {
+            setMode('login')
+            setErr('')
+            setShowModal(true)
+          }}
+          className="flex items-center gap-1.5 rounded-xl bg-[#F5C451] px-3.5 py-2 text-xs font-extrabold text-[#0A0A14] shadow-md transition hover:brightness-110"
+        >
+          <User size={15} />
+          <span>Đăng nhập</span>
+        </button>
+      )}
+
+      {openMenu && user && (
+        <div className="animate-pop-in absolute right-0 mt-2 w-64 rounded-2xl border border-white/15 bg-[#141826]/95 p-3.5 shadow-2xl backdrop-blur-xl">
+          <div className="border-b border-white/10 pb-2.5">
+            <div className="flex items-center gap-2">
+              <span className="truncate text-sm font-bold text-white">{user.displayName}</span>
+              {user.role === 'admin' && (
+                <span className="rounded bg-[#F5C451] px-1.5 py-0.5 text-[9px] font-extrabold text-[#0A0A14]">
+                  ADMIN
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-white/50">@{user.username}</p>
+          </div>
+
+          <div className="mt-2.5 flex items-center justify-between rounded-xl bg-[#0A0A14]/80 px-3 py-2 ring-1 ring-white/10">
+            <div>
+              <span className="block text-[10px] text-white/50">Mã 4 số cho App / TV</span>
+              <span className="font-mono text-sm font-extrabold tracking-[0.2em] text-[#F5C451]">{user.quickCode}</span>
+            </div>
+            <button
+              onClick={() => {
+                navigator.clipboard?.writeText(user.quickCode)
+                setCopied(true)
+                window.setTimeout(() => setCopied(false), 1600)
+              }}
+              className="rounded-lg bg-white/10 p-1.5 text-white hover:bg-white/20"
+              title="Sao chép mã"
+            >
+              {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+            </button>
+          </div>
+
+          <div className="mt-2.5 space-y-1">
+            <button
+              onClick={() => {
+                setOpenMenu(false)
+                onOpenProfile()
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white/85 hover:bg-white/10"
+            >
+              <User size={14} /> Trang cá nhân & Lịch sử
+            </button>
+            <button
+              onClick={() => {
+                setOpenMenu(false)
+                onOpenSettings()
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white/85 hover:bg-white/10"
+            >
+              <Shield size={14} /> {user.role === 'admin' ? 'Quản lý nguồn (Admin)' : 'Cài đặt'}
+            </button>
+            <button
+              onClick={async () => {
+                setOpenMenu(false)
+                await logoutAccount()
+                onUserChange(null)
+                onSynced?.()
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-red-400 hover:bg-red-500/15"
+            >
+              <LogOut size={14} /> Đăng xuất
+            </button>
+          </div>
+        </div>
+      )}
+
+      {showModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={() => setShowModal(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#121524] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white">
+                {mode === 'login' ? 'Đăng nhập LumiPlay' : 'Tạo tài khoản LumiPlay'}
+              </h3>
+              <button onClick={() => setShowModal(false)} className="rounded-lg p-1 text-white/60 hover:bg-white/10 hover:text-white">
+                <X size={18} />
+              </button>
+            </div>
+            <p className="mt-1 text-[11px] text-white/50">
+              {mode === 'register'
+                ? 'Tài khoản đầu tiên tạo sẽ tự động là Admin. Mỗi tài khoản có mã 4 số để đăng nhập nhanh trên TV/App.'
+                : 'Đăng nhập để đồng bộ lịch sử xem & phim yêu thích trên mọi thiết bị.'}
+            </p>
+            <form onSubmit={handleSubmit} className="mt-4 space-y-3">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-white/70">Tên đăng nhập</label>
+                <input
+                  type="text"
+                  required
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="vd: tuan2007"
+                  className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
+                />
+              </div>
+              {mode === 'register' && (
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-white/70">Tên hiển thị</label>
+                  <input
+                    type="text"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder="vd: Anh Tuấn"
+                    className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-white/70">Mật khẩu</label>
+                <input
+                  type="password"
+                  required
+                  minLength={4}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Tối thiểu 4 ký tự"
+                  className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
+                />
+              </div>
+              {err && <p className="text-xs font-medium text-red-400">{err}</p>}
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full rounded-xl bg-[#F5C451] py-2.5 text-sm font-extrabold text-[#0A0A14] transition hover:brightness-110 disabled:opacity-50"
+              >
+                {busy ? 'Đang xử lý...' : mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}
+              </button>
+            </form>
+            <div className="mt-4 text-center text-xs text-white/60">
+              {mode === 'login' ? (
+                <>
+                  Chưa có tài khoản?{' '}
+                  <button onClick={() => { setMode('register'); setErr('') }} className="font-bold text-[#F5C451] hover:underline">
+                    Tạo ngay
+                  </button>
+                </>
+              ) : (
+                <>
+                  Đã có tài khoản?{' '}
+                  <button onClick={() => { setMode('login'); setErr('') }} className="font-bold text-[#F5C451] hover:underline">
+                    Đăng nhập
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   )
 }

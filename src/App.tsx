@@ -26,7 +26,7 @@ import {
 import { MovieCard } from './components/MovieCard'
 import { MovieRow } from './components/MovieRow'
 import { PlayerModal } from './components/PlayerModal'
-import { AccountPanel } from './components/AccountPanel'
+import { AccountPanel, HeaderAccountButton } from './components/AccountPanel'
 import { DetailView } from './pages/DetailView'
 import {
   type AuthUser,
@@ -834,6 +834,17 @@ export function App() {
                 </div>
               )}
             </div>
+
+            <HeaderAccountButton
+              user={authUser}
+              onUserChange={(u) => {
+                setAuthUser(u)
+                setLibRefresh((n) => n + 1)
+              }}
+              onSynced={() => setLibRefresh((n) => n + 1)}
+              onOpenProfile={() => goTab('library')}
+              onOpenSettings={() => goTab('settings')}
+            />
           </nav>
         </div>
       </header>

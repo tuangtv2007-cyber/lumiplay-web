@@ -113,6 +113,34 @@ export default {
       })
     }
 
+    // Transparently forward Account / Cloud Sync / Admin APIs to isolated lumiplay-auth D1 Worker
+    if (
+      url.pathname.startsWith('/api/auth/') ||
+      url.pathname.startsWith('/api/sync/') ||
+      url.pathname === '/api/config/sources' ||
+      url.pathname === '/api/admin/sources'
+    ) {
+      const targetUrl = `https://lumiplay-auth.tuangtv2007.workers.dev${url.pathname}${url.search}`
+      const fwdHeaders = new Headers()
+      const auth = request.headers.get('Authorization')
+      const ct = request.headers.get('Content-Type')
+      if (auth) fwdHeaders.set('Authorization', auth)
+      if (ct) fwdHeaders.set('Content-Type', ct)
+      const res = await fetch(targetUrl, {
+        method: request.method,
+        headers: fwdHeaders,
+        body: request.method === 'GET' || request.method === 'HEAD' || request.method === 'OPTIONS' ? undefined : request.body,
+      })
+      return new Response(res.body, {
+        status: res.status,
+        headers: {
+          'Content-Type': res.headers.get('Content-Type') || 'application/json; charset=utf-8',
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'no-store',
+        },
+      })
+    }
+
     if (url.pathname === '/api/proxy') {
       if (request.method === 'OPTIONS') {
         return new Response(null, {

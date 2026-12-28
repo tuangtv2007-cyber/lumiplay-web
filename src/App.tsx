@@ -26,8 +26,24 @@ import {
 import { MovieCard } from './components/MovieCard'
 import { MovieRow } from './components/MovieRow'
 import { PlayerModal } from './components/PlayerModal'
+import { AccountPanel } from './components/AccountPanel'
 import { DetailView } from './pages/DetailView'
-import { clearHistory, loadFavorites, loadHistory, loadSources, saveSources } from './store/localStore'
+import {
+  type AuthUser,
+  fetchCloudAdminSources,
+  fetchCurrentUser,
+  getSavedUser,
+  pullCloudUserData,
+  saveCloudAdminSources,
+} from './api/authSync'
+import {
+  clearHistory,
+  loadFavorites,
+  loadHistory,
+  loadSources,
+  mergeCloudDataIntoLocal,
+  saveSources,
+} from './store/localStore'
 import type { ApiSourceConfig, EpisodeServer, MovieDetail, MovieItem } from './types/movie'
 import { dedupeMovies, isUnreleasedMovie, normalizeCompactKey, normalizeVi, updatePageMeta } from './utils/movieUtils'
 
@@ -353,9 +369,31 @@ export function App() {
   const [searchError, setSearchError] = useState<string | null>(null)
   const [searchRetryNonce, setSearchRetryNonce] = useState(0)
 
-  // Library & Settings
+  // Account, Library & Settings
+  const [authUser, setAuthUser] = useState<AuthUser | null>(() => getSavedUser())
+  const [, setLibRefresh] = useState(0)
   const [historyFilter, setHistoryFilter] = useState('')
   const [sources, setSources] = useState<ApiSourceConfig[]>(() => loadSources())
+
+  // Auto-sync user session, cloud history/favorites & Admin sources on startup
+  useEffect(() => {
+    fetchCurrentUser().then(async (u) => {
+      setAuthUser(u)
+      if (u) {
+        const cloud = await pullCloudUserData()
+        if (cloud) {
+          mergeCloudDataIntoLocal(cloud.history, cloud.favorites)
+          setLibRefresh((n) => n + 1)
+        }
+      }
+    })
+    fetchCloudAdminSources().then((remote) => {
+      if (remote && remote.length > 0) {
+        setSources(remote)
+        saveSources(remote)
+      }
+    })
+  }, [])
   const [showDownloadMenu, setShowDownloadMenu] = useState(false)
   const downloadMenuRef = useRef<HTMLDivElement>(null)
   const [showTvGuide, setShowTvGuide] = useState(false)
@@ -1488,6 +1526,14 @@ export function App() {
           </div>
         ) : tab === 'library' ? (
           <div className="mx-auto max-w-4xl space-y-6 px-4 pt-4">
+            <AccountPanel
+              user={authUser}
+              onUserChange={(u) => {
+                setAuthUser(u)
+                setLibRefresh((n) => n + 1)
+              }}
+              onSynced={() => setLibRefresh((n) => n + 1)}
+            />
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold">Lịch sử xem</h2>
               <button
@@ -1543,20 +1589,42 @@ export function App() {
           <div className="mx-auto max-w-2xl space-y-5 px-4 pt-6">
             <h2 className="text-xl font-extrabold text-white">Cài Đặt</h2>
 
-            <div className="grid grid-cols-2 gap-3">
+            <AccountPanel
+              user={authUser}
+              onUserChange={(u) => {
+                setAuthUser(u)
+                setLibRefresh((n) => n + 1)
+              }}
+              onSynced={() => setLibRefresh((n) => n + 1)}
+            />
+
+            <div className={`grid gap-3 ${authUser?.role === 'admin' ? 'grid-cols-2' : 'grid-cols-2'}`}>
               <button
                 disabled={isSyncing}
                 onClick={syncAllSources}
                 className="rounded-xl bg-[#F5C451] py-2.5 text-xs font-extrabold text-[#0A0A14] shadow-lg transition hover:brightness-110 disabled:opacity-50 sm:text-sm"
               >
-                {isSyncing ? 'Đang đồng bộ...' : 'Đồng bộ tất cả'}
+                {isSyncing ? 'Đang đồng bộ...' : 'Đồng bộ & Cập nhật phim'}
               </button>
-              <button
-                onClick={() => setShowAddSrc((v) => !v)}
-                className="rounded-xl bg-[#141826] py-2.5 text-xs font-bold text-white ring-1 ring-white/15 transition hover:bg-white/10 sm:text-sm"
-              >
-                + Thêm API
-              </button>
+              {authUser?.role === 'admin' ? (
+                <button
+                  onClick={() => setShowAddSrc((v) => !v)}
+                  className="rounded-xl bg-[#141826] py-2.5 text-xs font-bold text-white ring-1 ring-white/15 transition hover:bg-white/10 sm:text-sm"
+                >
+                  + Thêm API (Admin)
+                </button>
+              ) : (
+                <button
+                  onClick={() => {
+                    clearHistory()
+                    setLibRefresh((n) => n + 1)
+                    setSyncMsg('Đã xóa toàn bộ lịch sử xem!')
+                  }}
+                  className="rounded-xl bg-[#141826] py-2.5 text-xs font-bold text-red-400 ring-1 ring-white/10 hover:bg-red-500/15 sm:text-sm"
+                >
+                  Xóa lịch sử xem
+                </button>
+              )}
             </div>
 
             {lastSync && (
@@ -1566,7 +1634,7 @@ export function App() {
             )}
             {syncMsg && <p className="text-xs font-semibold text-emerald-400">{syncMsg}</p>}
 
-            {showAddSrc && (
+            {authUser?.role === 'admin' && showAddSrc && (
               <div className="space-y-2.5 rounded-2xl border border-white/10 bg-[#141826] p-4">
                 <input
                   value={newSrcName}
@@ -1596,10 +1664,11 @@ export function App() {
                     ]
                     setSources(next)
                     saveSources(next)
+                    saveCloudAdminSources(next)
                     setNewSrcName('')
                     setNewSrcUrl('')
                     setShowAddSrc(false)
-                    setSyncMsg('Đã lưu nguồn mới vào danh sách!')
+                    setSyncMsg(`Đã lưu nguồn mới (N${next.length}) và đồng bộ đám mây!`)
                   }}
                   className="w-full rounded-xl bg-[#F5C451] py-2 text-xs font-bold text-[#0A0A14]"
                 >
@@ -1608,61 +1677,68 @@ export function App() {
               </div>
             )}
 
-            <p className="text-xs font-medium text-white/55">
-              Danh sách nguồn ({sources.length}) — bấm để chỉnh sửa & cập nhật
-            </p>
+            {authUser?.role === 'admin' && (
+              <>
+                <p className="text-xs font-medium text-white/55">
+                  Quản lý nguồn phim (Chỉ Admin) — {sources.length} nguồn
+                </p>
 
-            <div className="divide-y divide-white/10 rounded-2xl border border-white/10 bg-[#141826]">
-              {sources.map((src) => {
-                const isExp = expandedSrc === src.id
-                const st = statusMap[src.id]
-                return (
-                  <div key={src.id} className="p-3.5">
-                    <div className="flex items-center justify-between gap-3">
-                      <button
-                        onClick={() => {
-                          if (isExp) {
-                            setExpandedSrc(null)
-                          } else {
-                            setExpandedSrc(src.id)
-                            setEditUrl(src.url)
-                          }
-                        }}
-                        className="min-w-0 flex-1 text-left"
-                      >
-                        <div className="flex items-center gap-2">
-                          <span className="rounded-md bg-[#F5C451]/15 px-1.5 py-0.5 text-[11px] font-extrabold text-[#F5C451] ring-1 ring-[#F5C451]/35">
-                            {src.type === 'vsmov'
-                              ? 'N1'
-                              : src.type === 'phimapi'
-                                ? 'N2'
-                                : src.type === 'nguonc'
-                                  ? 'N3'
-                                  : src.type === 'motphim'
-                                    ? 'N4'
-                                    : src.type === 'cobephim'
-                                      ? 'N5'
-                                      : 'N6'}
-                          </span>
-                          <span className="text-sm font-bold text-white">{src.name}</span>
-                          {st !== undefined && st !== null && (
-                            <span
-                              className={`h-2 w-2 rounded-full ${st ? 'bg-emerald-400' : 'bg-red-400'}`}
-                            />
-                          )}
-                        </div>
-                        <p className="truncate text-xs text-white/50">{src.url}</p>
-                      </button>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={src.enabled}
-                        onClick={() => {
-                          const next = sources.map((s) => (s.id === src.id ? { ...s, enabled: !s.enabled } : s))
-                          setSources(next)
-                          saveSources(next)
-                        }}
-                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 ${
+                <div className="divide-y divide-white/10 rounded-2xl border border-white/10 bg-[#141826]">
+                  {sources.map((src, srcIdx) => {
+                    const isExp = expandedSrc === src.id
+                    const st = statusMap[src.id]
+                    const codeLabel =
+                      src.id === 'vsmov'
+                        ? 'N1'
+                        : src.id === 'phimapi'
+                          ? 'N2'
+                          : src.id === 'nguonc'
+                            ? 'N3'
+                            : src.id === 'motphim'
+                              ? 'N4'
+                              : src.id === 'cobephim'
+                                ? 'N5'
+                                : src.id === 'mephim'
+                                  ? 'N6'
+                                  : `N${srcIdx + 1}`
+                    return (
+                      <div key={src.id} className="p-3.5">
+                        <div className="flex items-center justify-between gap-3">
+                          <button
+                            onClick={() => {
+                              if (isExp) {
+                                setExpandedSrc(null)
+                              } else {
+                                setExpandedSrc(src.id)
+                                setEditUrl(src.url)
+                              }
+                            }}
+                            className="min-w-0 flex-1 text-left"
+                          >
+                            <div className="flex items-center gap-2">
+                              <span className="rounded-md bg-[#F5C451]/15 px-1.5 py-0.5 text-[11px] font-extrabold text-[#F5C451] ring-1 ring-[#F5C451]/35">
+                                {codeLabel}
+                              </span>
+                              <span className="text-sm font-bold text-white">{src.name}</span>
+                              {st !== undefined && st !== null && (
+                                <span
+                                  className={`h-2 w-2 rounded-full ${st ? 'bg-emerald-400' : 'bg-red-400'}`}
+                                />
+                              )}
+                            </div>
+                            <p className="truncate text-xs text-white/50">{src.url}</p>
+                          </button>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={src.enabled}
+                            onClick={() => {
+                              const next = sources.map((s) => (s.id === src.id ? { ...s, enabled: !s.enabled } : s))
+                              setSources(next)
+                              saveSources(next)
+                              saveCloudAdminSources(next)
+                            }}
+                            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 ${
                           src.enabled ? 'bg-[#F5C451]' : 'bg-white/15'
                         }`}
                       >
@@ -1720,6 +1796,7 @@ export function App() {
                   localStorage.removeItem('lumiplay_sources')
                   const defs = loadSources()
                   setSources(defs)
+                  saveCloudAdminSources(defs)
                   setSyncMsg('Đã khôi phục danh sách nguồn mặc định!')
                 }}
                 className="rounded-xl bg-[#141826] py-2.5 text-xs font-bold text-white ring-1 ring-white/10 hover:bg-white/10"
@@ -1729,6 +1806,7 @@ export function App() {
               <button
                 onClick={() => {
                   clearHistory()
+                  setLibRefresh((n) => n + 1)
                   setSyncMsg('Đã xóa toàn bộ lịch sử xem!')
                 }}
                 className="rounded-xl bg-[#141826] py-2.5 text-xs font-bold text-red-400 ring-1 ring-white/10 hover:bg-red-500/15"
@@ -1736,6 +1814,8 @@ export function App() {
                 Xóa lịch sử
               </button>
             </div>
+              </>
+            )}
           </div>
         )}
       </main>

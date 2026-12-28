@@ -1,0 +1,302 @@
+import { useState } from 'react'
+import { Check, Copy, LogIn, LogOut, RefreshCw, Shield, Smartphone, User, UserPlus, X } from 'lucide-react'
+import {
+  type AuthUser,
+  loginAccount,
+  logoutAccount,
+  pullCloudUserData,
+  pushCloudFavoritesBatch,
+  pushCloudHistory,
+  registerAccount,
+  rotateQuickCode,
+} from '../api/authSync'
+import { loadFavorites, loadHistory, mergeCloudDataIntoLocal } from '../store/localStore'
+
+interface Props {
+  user: AuthUser | null
+  onUserChange: (u: AuthUser | null) => void
+  onSynced?: () => void
+  compact?: boolean
+}
+
+export function AccountPanel({ user, onUserChange, onSynced, compact }: Props) {
+  const [showModal, setShowModal] = useState(false)
+  const [mode, setMode] = useState<'login' | 'register'>('login')
+  const [username, setUsername] = useState('')
+  const [displayName, setDisplayName] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [copiedCode, setCopiedCode] = useState(false)
+  const [rotating, setRotating] = useState(false)
+  const [syncingCloud, setSyncingCloud] = useState(false)
+  const [cloudMsg, setCloudMsg] = useState('')
+
+  const syncAfterAuth = async () => {
+    const localHist = loadHistory()
+    const localFavs = loadFavorites()
+    pushCloudHistory(localHist)
+    pushCloudFavoritesBatch(localFavs)
+    const cloud = await pullCloudUserData()
+    if (cloud) {
+      mergeCloudDataIntoLocal(cloud.history, cloud.favorites)
+    }
+    onSynced?.()
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setErr('')
+    setBusy(true)
+    try {
+      const u =
+        mode === 'register'
+          ? await registerAccount(username, password, displayName || username)
+          : await loginAccount(username, password)
+      onUserChange(u)
+      setShowModal(false)
+      setPassword('')
+      await syncAfterAuth()
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : 'Đăng nhập thất bại')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleManualCloudSync = async () => {
+    if (syncingCloud) return
+    setSyncingCloud(true)
+    setCloudMsg('')
+    try {
+      await syncAfterAuth()
+      setCloudMsg('Đã đồng bộ lịch sử & yêu thích lên đám mây!')
+    } catch {
+      setCloudMsg('Không thể đồng bộ lúc này.')
+    } finally {
+      setSyncingCloud(false)
+    }
+  }
+
+  const handleRotateCode = async () => {
+    if (rotating || !user) return
+    setRotating(true)
+    try {
+      const newCode = await rotateQuickCode()
+      onUserChange({ ...user, quickCode: newCode })
+    } finally {
+      setRotating(false)
+    }
+  }
+
+  const handleLogout = async () => {
+    await logoutAccount()
+    onUserChange(null)
+    onSynced?.()
+  }
+
+  return (
+    <>
+      {user ? (
+        <div className="rounded-2xl border border-white/10 bg-gradient-to-br from-[#161A2B] to-[#111422] p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#F5C451]/15 text-[#F5C451] ring-1 ring-[#F5C451]/40">
+                {user.role === 'admin' ? <Shield size={20} /> : <User size={20} />}
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold text-white sm:text-base">{user.displayName}</span>
+                  {user.role === 'admin' && (
+                    <span className="rounded-md bg-[#F5C451] px-1.5 py-0.5 text-[10px] font-extrabold text-[#0A0A14]">
+                      ADMIN
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-white/55">@{user.username} • Đang đồng bộ lịch sử & yêu thích</p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={handleManualCloudSync}
+                disabled={syncingCloud}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20 disabled:opacity-50"
+              >
+                <RefreshCw size={14} className={syncingCloud ? 'animate-spin' : ''} />
+                Đồng bộ
+              </button>
+              <button
+                onClick={handleLogout}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-red-500/15 px-3 py-2 text-xs font-semibold text-red-300 transition hover:bg-red-500/25"
+              >
+                <LogOut size={14} />
+                Đăng xuất
+              </button>
+            </div>
+          </div>
+
+          {!compact && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#0A0A14]/70 px-3.5 py-3">
+              <div className="flex items-center gap-2.5">
+                <Smartphone size={18} className="text-[#F5C451]" />
+                <div>
+                  <p className="text-[11px] font-semibold text-white/80">Mã đăng nhập nhanh trên App / Android TV</p>
+                  <p className="text-[11px] text-white/45">Nhập mã 4 số này trong App để liên kết ngay tài khoản</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="rounded-lg bg-[#F5C451]/15 px-3 py-1.5 font-mono text-lg font-extrabold tracking-[0.25em] text-[#F5C451] ring-1 ring-[#F5C451]/40">
+                  {user.quickCode}
+                </span>
+                <button
+                  onClick={() => {
+                    navigator.clipboard?.writeText(user.quickCode)
+                    setCopiedCode(true)
+                    window.setTimeout(() => setCopiedCode(false), 1800)
+                  }}
+                  className="rounded-lg bg-white/10 p-2 text-white hover:bg-white/20"
+                  title="Sao chép mã"
+                >
+                  {copiedCode ? <Check size={15} className="text-emerald-400" /> : <Copy size={15} />}
+                </button>
+                <button
+                  onClick={handleRotateCode}
+                  disabled={rotating}
+                  className="rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-white/80 hover:bg-white/20"
+                >
+                  Đổi mã
+                </button>
+              </div>
+            </div>
+          )}
+
+          {cloudMsg && <p className="mt-2 text-xs text-emerald-400">{cloudMsg}</p>}
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#121524] p-4">
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="text-xs font-semibold text-white/90">
+              Khuyến nghị đăng nhập tài khoản (không bắt buộc)
+            </p>
+            <p className="text-[11px] leading-relaxed text-white/55">
+              Bạn vẫn xem phim bình thường không cần tài khoản (lịch sử xem tạm lưu 5 giờ). Đăng nhập để lưu vĩnh viễn lịch sử, phim yêu thích và đồng bộ qua mã 4 số lên App Điện thoại & Android TV.
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              onClick={() => {
+                setMode('login')
+                setErr('')
+                setShowModal(true)
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#F5C451] px-4 py-2 text-xs font-extrabold text-[#0A0A14] transition hover:brightness-110"
+            >
+              <LogIn size={14} /> Đăng nhập
+            </button>
+            <button
+              onClick={() => {
+                setMode('register')
+                setErr('')
+                setShowModal(true)
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
+            >
+              <UserPlus size={14} /> Tạo tài khoản
+            </button>
+          </div>
+        </div>
+      )}
+
+      {showModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={() => setShowModal(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#121524] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white">
+                {mode === 'login' ? 'Đăng nhập LumiPlay' : 'Tạo tài khoản LumiPlay'}
+              </h3>
+              <button onClick={() => setShowModal(false)} className="rounded-lg p-1 text-white/60 hover:bg-white/10 hover:text-white">
+                <X size={18} />
+              </button>
+            </div>
+            <p className="mt-1 text-[11px] text-white/50">
+              {mode === 'register'
+                ? 'Tài khoản đầu tiên tạo sẽ tự động là Admin. Mỗi tài khoản có mã 4 số để đăng nhập nhanh trên TV/App.'
+                : 'Đăng nhập để đồng bộ lịch sử xem & phim yêu thích trên mọi thiết bị.'}
+            </p>
+
+            <form onSubmit={handleSubmit} className="mt-4 space-y-3">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-white/70">Tên đăng nhập</label>
+                <input
+                  type="text"
+                  required
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="vd: tuan2007"
+                  className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
+                />
+              </div>
+              {mode === 'register' && (
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-white/70">Tên hiển thị</label>
+                  <input
+                    type="text"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder="vd: Anh Tuấn"
+                    className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-white/70">Mật khẩu</label>
+                <input
+                  type="password"
+                  required
+                  minLength={4}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Tối thiểu 4 ký tự"
+                  className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
+                />
+              </div>
+              {err && <p className="text-xs font-medium text-red-400">{err}</p>}
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full rounded-xl bg-[#F5C451] py-2.5 text-sm font-extrabold text-[#0A0A14] transition hover:brightness-110 disabled:opacity-50"
+              >
+                {busy ? 'Đang xử lý...' : mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}
+              </button>
+            </form>
+
+            <div className="mt-4 text-center text-xs text-white/60">
+              {mode === 'login' ? (
+                <>
+                  Chưa có tài khoản?{' '}
+                  <button onClick={() => { setMode('register'); setErr('') }} className="font-bold text-[#F5C451] hover:underline">
+                    Tạo ngay
+                  </button>
+                </>
+              ) : (
+                <>
+                  Đã có tài khoản?{' '}
+                  <button onClick={() => { setMode('login'); setErr('') }} className="font-bold text-[#F5C451] hover:underline">
+                    Đăng nhập
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  )
+}

@@ -1,9 +1,16 @@
 import type { ApiSourceConfig, MovieItem, WatchHistoryItem } from '../types/movie'
+import {
+  clearCloudHistory,
+  getAuthToken,
+  pushCloudFavorite,
+  pushCloudHistory,
+} from '../api/authSync'
 
 const KEY_HISTORY = 'lumiplay_history'
 const KEY_FAVS = 'lumiplay_favorites'
 const KEY_SOURCES = 'lumiplay_sources'
 const KEY_AUTONEXT = 'lumiplay_autonext_'
+const GUEST_HISTORY_TTL_MS = 5 * 60 * 60 * 1000 // 5 hours for guests without account
 
 export const DEFAULT_SOURCES: ApiSourceConfig[] = [
   { id: 'vsmov', name: 'VSMOV (Chính)', url: 'https://vsmov.com/', type: 'vsmov', enabled: true },
@@ -32,7 +39,17 @@ export function saveSources(sources: ApiSourceConfig[]) {
 export function loadHistory(): WatchHistoryItem[] {
   try {
     const raw = localStorage.getItem(KEY_HISTORY)
-    return raw ? (JSON.parse(raw) as WatchHistoryItem[]) : []
+    const list = raw ? (JSON.parse(raw) as WatchHistoryItem[]) : []
+    // Guests without account expire local history after 5 hours of inactivity
+    if (!getAuthToken()) {
+      const now = Date.now()
+      const fresh = list.filter((h) => now - (h.updatedAt || 0) <= GUEST_HISTORY_TTL_MS)
+      if (fresh.length !== list.length) {
+        localStorage.setItem(KEY_HISTORY, JSON.stringify(fresh))
+      }
+      return fresh
+    }
+    return list
   } catch {
     return []
   }
@@ -42,10 +59,12 @@ export function saveWatchProgress(item: WatchHistoryItem) {
   const list = loadHistory().filter((h) => h.slug !== item.slug)
   list.unshift(item)
   localStorage.setItem(KEY_HISTORY, JSON.stringify(list.slice(0, 60)))
+  pushCloudHistory([item])
 }
 
 export function clearHistory() {
   localStorage.removeItem(KEY_HISTORY)
+  clearCloudHistory()
 }
 
 export function loadFavorites(): MovieItem[] {
@@ -66,7 +85,30 @@ export function toggleFavorite(movie: MovieItem): boolean {
   const exists = list.some((f) => f.slug === movie.slug)
   const next = exists ? list.filter((f) => f.slug !== movie.slug) : [movie, ...list]
   localStorage.setItem(KEY_FAVS, JSON.stringify(next))
+  pushCloudFavorite(exists ? 'remove' : 'add', movie)
   return !exists
+}
+
+export function mergeCloudDataIntoLocal(cloudHistory: WatchHistoryItem[], cloudFavorites: MovieItem[]) {
+  // Merge history keeping newest updatedAt per slug
+  const hMap = new Map<string, WatchHistoryItem>()
+  for (const h of [...loadHistory(), ...cloudHistory]) {
+    const prev = hMap.get(h.slug)
+    if (!prev || (h.updatedAt || 0) > (prev.updatedAt || 0)) {
+      hMap.set(h.slug, h)
+    }
+  }
+  const mergedH = Array.from(hMap.values())
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+    .slice(0, 60)
+  localStorage.setItem(KEY_HISTORY, JSON.stringify(mergedH))
+
+  // Merge favorites preserving unique slugs
+  const fMap = new Map<string, MovieItem>()
+  for (const f of [...cloudFavorites, ...loadFavorites()]) {
+    if (f?.slug && !fMap.has(f.slug)) fMap.set(f.slug, f)
+  }
+  localStorage.setItem(KEY_FAVS, JSON.stringify(Array.from(fMap.values())))
 }
 
 export function isAutoNextEnabled(slug: string): boolean {

@@ -81,6 +81,7 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
   const cached = sourceCache.get(movie.slug)
   const [detail, setDetail] = useState<MovieDetail | null>(null)
   const [relatedMovies, setRelatedMovies] = useState<MovieItem[]>([])
+  const [relatedHeading, setRelatedHeading] = useState<'Phim Liên Quan' | 'Có Thể Bạn Thích'>('Phim Liên Quan')
   const [expandDesc, setExpandDesc] = useState(false)
   const [activeSource, setActiveSource] = useState<MovieItem['source']>(movie.source)
   const [vsmovServers, setVsmovServers] = useState<EpisodeServer[]>(cached?.vsmov || [])
@@ -171,16 +172,41 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
       const originKey = (primaryDetail?.originName || movie.originName || '').split('(')[0].replace(/:/g, ' ').replace(/\s+/g, ' ').trim()
       const year = primaryDetail?.year || movie.year
 
+      const enrichFromSecondary = (secDetail: MovieDetail | null) => {
+        if (!secDetail || cancelled) return
+        setDetail((prev) => {
+          if (!prev) return secDetail
+          const curYr = new Date().getFullYear()
+          const nextYear =
+            secDetail.year &&
+            secDetail.year >= 1900 &&
+            secDetail.year < curYr &&
+            (!prev.year || prev.year >= curYr)
+              ? secDetail.year
+              : prev.year
+          const hasViDiacritics = (s: string) => /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(s)
+          const nextContent =
+            secDetail.content &&
+            hasViDiacritics(secDetail.content) &&
+            (!prev.content || !hasViDiacritics(prev.content))
+              ? secDetail.content
+              : prev.content
+          const nextCats = prev.categories?.length ? prev.categories : secDetail.categories
+          if (nextYear === prev.year && nextContent === prev.content && nextCats === prev.categories) return prev
+          return { ...prev, year: nextYear, content: nextContent, categories: nextCats }
+        })
+      }
+
       const resolveWithFallback = async (
         directPromise: Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }>,
         getDetail: (s: string) => Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }>,
         searchFn: (q: string) => Promise<MovieItem[]>,
-        onFound: (svs: EpisodeServer[]) => void
+        onFound: (svs: EpisodeServer[], d: MovieDetail | null) => void
       ) => {
         const r = await directPromise
         if (cancelled) return
         if (r.servers.length > 0) {
-          onFound(r.servers)
+          onFound(r.servers, r.detail)
           return
         }
         // Try slug-year variant + parallel name/originName search
@@ -194,14 +220,14 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
         ])
         if (cancelled) return
         if (yearRes.servers.length > 0) {
-          onFound(yearRes.servers)
+          onFound(yearRes.servers, yearRes.detail)
           return
         }
         const merged = searchLists.flat()
         const best = pickBestMatch(merged, key, originKey, year)
         if (best && best.slug !== targetSlug) {
           const d2 = await getDetail(best.slug)
-          if (!cancelled && d2.servers.length > 0) onFound(d2.servers)
+          if (!cancelled && d2.servers.length > 0) onFound(d2.servers, d2.detail)
         }
       }
 
@@ -210,8 +236,18 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
 
       const tasks: Promise<void>[] = [
         resolveWithFallback(parallelDirect.vsmov, getVsmovDetail, searchVsmov, (s) => { acc.vsmov = s; setVsmovServers(s); syncCache() }),
-        resolveWithFallback(parallelDirect.phimapi, getPhimApiDetail, searchPhimApi, (s) => { acc.phimapi = s; setPhimapiServers(s); syncCache() }),
-        resolveWithFallback(parallelDirect.nguonc, getNguoncDetail, searchNguonc, (s) => { acc.nguonc = s; setNguoncServers(s); syncCache() }),
+        resolveWithFallback(parallelDirect.phimapi, getPhimApiDetail, searchPhimApi, (s, d2) => {
+          acc.phimapi = s
+          setPhimapiServers(s)
+          syncCache()
+          enrichFromSecondary(d2)
+        }),
+        resolveWithFallback(parallelDirect.nguonc, getNguoncDetail, searchNguonc, (s, d2) => {
+          acc.nguonc = s
+          setNguoncServers(s)
+          syncCache()
+          enrichFromSecondary(d2)
+        }),
         resolveWithFallback(parallelDirect.motphim, getMotphimDetail, searchMotphim, (s) => { acc.motphim = s; setMotphimServers(s); syncCache() }),
         resolveWithFallback(parallelDirect.cobephim, getCobephimDetail, searchCobephim, (s) => { acc.cobephim = s; setCobephimServers(s); syncCache() }),
         resolveWithFallback(parallelDirect.mephim, getMephimDetail, searchMephim, (s) => { acc.mephim = s; setMephimServers(s); syncCache() }),
@@ -228,10 +264,16 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
     }
   }, [movie.slug, movie.source])
 
-  // Load related movies by first category (or trending fallback)
+  // Load truly related movies: prioritize same franchise/series first, then exact genre
   useEffect(() => {
     let cancelled = false
-    const rawCat = detail?.categories?.[0] || ''
+    const baseName = (detail?.name || movie.name)
+      .split(':')[0]
+      .split('–')[0]
+      .split('(')[0]
+      .replace(/\b(?:phần|season|tập|cuốn|bản)\s*\d+.*$/i, '')
+      .trim()
+    const rawCat = detail?.categories?.find((c) => !/chiếu rạp|phim lẻ|phim bộ/i.test(c)) || detail?.categories?.[0] || ''
     const catSlug = rawCat
       .toLowerCase()
       .normalize('NFD')
@@ -239,26 +281,38 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
       .replace(/đ/g, 'd')
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '')
-    const loader = catSlug ? getVsmovCategory(catSlug, 1) : getVsmovList('thinh-hanh', 1)
-    loader
-      .then((list) => {
+
+    ;(async () => {
+      const [seriesRes, genreRes] = await Promise.all([
+        baseName.length >= 3 ? searchVsmov(baseName).catch(() => [] as MovieItem[]) : Promise.resolve([] as MovieItem[]),
+        catSlug ? getVsmovCategory(catSlug, 1).catch(() => [] as MovieItem[]) : Promise.resolve([] as MovieItem[]),
+      ])
+      if (cancelled) return
+      const seen = new Set<string>([movie.slug, normStr(detail?.name || movie.name)])
+      const merged: MovieItem[] = []
+      for (const m of [...seriesRes, ...genreRes]) {
+        const nk = normStr(m.name)
+        if (!m.slug || seen.has(m.slug) || (nk && seen.has(nk))) continue
+        seen.add(m.slug)
+        if (nk) seen.add(nk)
+        merged.push(m)
+        if (merged.length >= 12) break
+      }
+      if (merged.length >= 4) {
+        setRelatedHeading('Phim Liên Quan')
+        setRelatedMovies(merged)
+      } else {
+        const fallback = await getVsmovList('thinh-hanh', 1).catch(() => [] as MovieItem[])
         if (cancelled) return
-        const filtered = list.filter((m) => m.slug !== movie.slug).slice(0, 12)
-        if (filtered.length > 0) {
-          setRelatedMovies(filtered)
-        } else {
-          getVsmovList('thinh-hanh', 1)
-            .then((fallback) => {
-              if (!cancelled) setRelatedMovies(fallback.filter((m) => m.slug !== movie.slug).slice(0, 12))
-            })
-            .catch(() => {})
-        }
-      })
-      .catch(() => {})
+        setRelatedHeading('Có Thể Bạn Thích')
+        setRelatedMovies(fallback.filter((m) => m.slug !== movie.slug).slice(0, 12))
+      }
+    })()
+
     return () => {
       cancelled = true
     }
-  }, [movie.slug, detail?.categories?.[0]])
+  }, [movie.slug, detail?.name, detail?.categories?.[0]])
 
   const servers =
     activeSource === 'phimapi'
@@ -321,9 +375,9 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
             )}
             {d.quality && <span className="rounded-lg bg-white/10 px-2.5 py-1">{d.quality}</span>}
             {d.lang && <span className="rounded-lg bg-white/10 px-2.5 py-1">{d.lang}</span>}
-            {currentEps.length > 1 ? (
+            {currentEps.length > 1 && !currentEps.every((e) => /full|trailer|cam|hd/i.test(e.name)) ? (
               <span className="rounded-lg bg-white/10 px-2.5 py-1">Hiện có {currentEps.length} tập</span>
-            ) : d.episodeCurrent ? (
+            ) : d.episodeCurrent && !/tập\s*0/i.test(d.episodeCurrent) ? (
               <span className="rounded-lg bg-white/10 px-2.5 py-1">{d.episodeCurrent}</span>
             ) : null}
           </div>
@@ -358,7 +412,7 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
           {d.content && (
             <div className="space-y-1">
               <p className={`text-sm leading-relaxed text-white/75 ${expandDesc ? '' : 'line-clamp-4'}`}>
-                {d.content}
+                {d.content.replace(/vũ trũ/gi, 'vũ trụ')}
               </p>
               {d.content.length > 220 && (
                 <button
@@ -521,7 +575,7 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
       {relatedMovies.length > 0 && onSelectMovie && (
         <div className="mt-10 space-y-4 border-t border-white/10 pt-8">
           <h2 className="border-l-4 border-[#F5C451] pl-3 text-base font-bold text-white sm:text-lg">
-            Phim Liên Quan
+            {relatedHeading}
           </h2>
           <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
             {relatedMovies.map((rm) => (

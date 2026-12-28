@@ -122,6 +122,8 @@ export function PlayerModal({
   const [serverIdx, setServerIdx] = useState(initialServerIndex)
   const [epIdx, setEpIdx] = useState(initialEpisodeIndex)
   const resumeAtSecRef = useRef<number>(initialPositionSec)
+  const triedSourcesRef = useRef<Set<string>>(new Set())
+  const [retryNonce, setRetryNonce] = useState(0)
   const [volume, setVolume] = useState(1)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -176,6 +178,28 @@ export function PlayerModal({
     setHudToast(`Đã chuyển sang nguồn ${label}`)
     window.setTimeout(() => setHudToast(null), 1800)
   }
+
+  // 9-second loading timeout watchdog: auto-switch to next clean source or show Retry
+  useEffect(() => {
+    if (!loading || error || fallbackEmbed) return
+    const timer = window.setTimeout(() => {
+      triedSourcesRef.current.add(activeSource)
+      const nextClean = sourceList.find(
+        (s) => s.id !== activeSource && s.id !== 'nguonc' && !triedSourcesRef.current.has(s.id) && s.svs.length > 0
+      )
+      const curLabel =
+        activeSource === 'vsmov' ? 'N1' : activeSource === 'phimapi' ? 'N2' : activeSource === 'nguonc' ? 'N3' : activeSource === 'motphim' ? 'N4' : activeSource === 'cobephim' ? 'N5' : 'N6'
+      if (nextClean) {
+        handleQuickSwitchSource(nextClean.id, nextClean.svs)
+        setHudToast(`Nguồn ${curLabel} chậm, đã chuyển sang nguồn ${nextClean.label}`)
+        window.setTimeout(() => setHudToast(null), 2800)
+      } else {
+        setLoading(false)
+        setError(`Nguồn ${curLabel} phản hồi quá lâu (>9s). Vui lòng thử lại hoặc chọn nguồn khác.`)
+      }
+    }, 9000)
+    return () => window.clearTimeout(timer)
+  }, [loading, error, fallbackEmbed, activeSource, epIdx, retryNonce])
 
   // Load stream
   useEffect(() => {
@@ -311,7 +335,7 @@ export function PlayerModal({
       hls?.destroy()
       hlsRef.current = null
     }
-  }, [currentEp?.slug, serverIdx, activeSource])
+  }, [currentEp?.slug, serverIdx, activeSource, retryNonce])
 
   // Keyboard shortcuts for PC
   useEffect(() => {
@@ -485,12 +509,25 @@ export function PlayerModal({
       {error && (
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/85 p-6 text-center">
           <p className="max-w-md text-sm text-red-400">{error}</p>
-          <button
-            onClick={onClose}
-            className="mt-4 rounded-xl bg-[#F5C451] px-5 py-2 text-sm font-bold text-[#0A0A14]"
-          >
-            Quay lại
-          </button>
+          <div className="mt-4 flex items-center gap-3">
+            <button
+              onClick={() => {
+                triedSourcesRef.current.clear()
+                setError(null)
+                setLoading(true)
+                setRetryNonce((n) => n + 1)
+              }}
+              className="rounded-xl bg-[#F5C451] px-5 py-2 text-sm font-bold text-[#0A0A14]"
+            >
+              Thử lại
+            </button>
+            <button
+              onClick={onClose}
+              className="rounded-xl bg-white/10 px-5 py-2 text-sm font-semibold text-white hover:bg-white/20"
+            >
+              Quay lại
+            </button>
+          </div>
         </div>
       )}
 

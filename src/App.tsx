@@ -165,12 +165,8 @@ export function App() {
     page?: number
   }) => {
     const p = new URLSearchParams()
-    if (opts.genre) {
-      p.set('cat', opts.genre)
-      p.set('genre', opts.genre)
-    } else if (opts.cat) {
-      p.set('cat', opts.cat)
-    }
+    if (opts.cat) p.set('cat', opts.cat)
+    if (opts.genre) p.set('genre', opts.genre)
     if (opts.country) p.set('country', opts.country)
     if (opts.year) p.set('year', opts.year)
     if (opts.status) p.set('status', opts.status)
@@ -591,6 +587,16 @@ export function App() {
     loader.then(({ items, totalPages }) => {
       if (!cancelled) {
         let finalItems = dedupeMovies(items)
+        // Independent AND combination: Loại phim (phim-bo / phim-le) + Thể loại
+        if (browseGenre && browseCat === 'phim-bo') {
+          finalItems = finalItems.filter(
+            (m) => /tập\s*\d+|hoàn tất/i.test(m.episodeCurrent || '') && !/^full$/i.test((m.episodeCurrent || '').trim())
+          )
+        } else if (browseGenre && browseCat === 'phim-le') {
+          finalItems = finalItems.filter(
+            (m) => /^full$/i.test((m.episodeCurrent || '').trim()) || !/tập\s*\d+/i.test(m.episodeCurrent || '')
+          )
+        }
         if (browseGenre === 'hanh-dong' || browseCat === 'hanh-dong') {
           finalItems = finalItems.filter(
             (m) => !/kỷ niệm|trở lại hogwarts|hậu trường|reunion|anniversary/i.test(`${m.name} ${m.originName || ''}`)
@@ -611,8 +617,13 @@ export function App() {
         } else if (browseSort === 'name') {
           finalItems.sort((a, b) => a.name.localeCompare(b.name, 'vi'))
         }
+        const hasClientFilter = Boolean(
+          (browseGenre && (browseCat === 'phim-bo' || browseCat === 'phim-le')) ||
+            (browseYear && (browseGenre || browseCountry)) ||
+            browseStatus
+        )
         setBrowseMovies(finalItems)
-        setBrowseTotalPages(Math.max(1, totalPages))
+        setBrowseTotalPages(finalItems.length === 0 ? 0 : hasClientFilter ? 1 : Math.max(1, totalPages))
         setBrowseLoading(false)
         window.scrollTo({ top: 0, behavior: 'smooth' })
       }
@@ -1093,28 +1104,7 @@ export function App() {
                   </label>
                   <select
                     value={draftGenre}
-                    onChange={(e) => {
-                      const nextGenre = e.target.value
-                      setDraftGenre(nextGenre)
-                      setBrowseGenre(nextGenre)
-                      if (nextGenre === 'hoat-hinh') {
-                        setBrowseCat('hoat-hinh')
-                      } else if (nextGenre) {
-                        setBrowseCat('phim-moi-cap-nhhat')
-                      }
-                      setBrowsePage(1)
-                      navigateUrl(
-                        buildBrowseUrl({
-                          cat: nextGenre ? undefined : browseCat,
-                          genre: nextGenre,
-                          country: browseCountry,
-                          year: browseYear,
-                          status: browseStatus,
-                          sort: browseSort,
-                          page: 1,
-                        })
-                      )
-                    }}
+                    onChange={(e) => setDraftGenre(e.target.value)}
                     className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2 text-xs text-white focus:border-[#F5C451] focus:outline-none"
                   >
                     {GENRE_OPTIONS.map((g) => (
@@ -1255,6 +1245,15 @@ export function App() {
                 )
               })}
             </div>
+            {/* Result count summary */}
+            {!browseLoading && (
+              <div className="flex items-center justify-between text-xs text-white/60">
+                <span>
+                  Tìm thấy <strong className="text-white">{browseMovies.length}</strong> phim
+                  {browseTotalPages > 1 ? ` • Trang ${browsePage}/${browseTotalPages}` : ''}
+                </span>
+              </div>
+            )}
             {browseLoading ? (
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 md:grid-cols-5">
                 {Array.from({ length: 10 }).map((_, i) => (
@@ -1280,7 +1279,8 @@ export function App() {
                 ))}
               </div>
             )}
-            {/* Numbered Pagination Bar (< 1 2 3 ... Total >) */}
+            {/* Numbered Pagination Bar — hidden when 0 results or only 1 page */}
+            {!browseLoading && browseMovies.length > 0 && browseTotalPages > 1 && (
             <div className="flex flex-wrap items-center justify-center gap-1.5 pt-4">
               <button
                 disabled={browsePage <= 1}
@@ -1289,7 +1289,7 @@ export function App() {
                   setBrowsePage(next)
                   navigateUrl(
                     buildBrowseUrl({
-                      cat: browseGenre ? undefined : browseCat,
+                      cat: browseCat,
                       genre: browseGenre,
                       country: browseCountry,
                       year: browseYear,
@@ -1360,7 +1360,7 @@ export function App() {
                   setBrowsePage(next)
                   navigateUrl(
                     buildBrowseUrl({
-                      cat: browseGenre ? undefined : browseCat,
+                      cat: browseCat,
                       genre: browseGenre,
                       country: browseCountry,
                       year: browseYear,
@@ -1375,6 +1375,7 @@ export function App() {
                 <ChevronRight size={16} />
               </button>
             </div>
+            )}
           </div>
         ) : tab === 'search' ? (
           <div className="mx-auto max-w-6xl space-y-6 px-4 pt-4">

@@ -238,6 +238,15 @@ export function App() {
     if (nextTab !== 'search') {
       setQuery('')
     }
+    if (nextTab === 'browse') {
+      setBrowseCat('phim-moi-cap-nhhat')
+      setBrowseGenre('')
+      setBrowseCountry('')
+      setBrowseYear('')
+      setBrowseStatus('')
+      setBrowseSort('latest')
+      setBrowsePage(1)
+    }
     const map: Record<Tab, string> = {
       home: '/',
       browse: '/kham-pha',

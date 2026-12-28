@@ -1847,7 +1847,8 @@ export function App() {
           initialPositionSec={playerState.posSec}
           onEpisodeChange={(epSlug, svIdx) => {
             const srcParam = playerState.detail.source !== 'vsmov' ? `&src=${playerState.detail.source}` : ''
-            const nextUrl = `/xem-phim/${encodeURIComponent(playerState.detail.slug)}?tap=${encodeURIComponent(epSlug)}&sv=${svIdx}${srcParam}`
+            const slowParam = new URLSearchParams(window.location.search).get('slowTest') === '1' ? '&slowTest=1' : ''
+            const nextUrl = `/xem-phim/${encodeURIComponent(playerState.detail.slug)}?tap=${encodeURIComponent(epSlug)}&sv=${svIdx}${srcParam}${slowParam}`
             window.history.replaceState({}, '', nextUrl)
           }}
           onClose={goBackStep}

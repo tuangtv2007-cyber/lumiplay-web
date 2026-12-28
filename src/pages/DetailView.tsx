@@ -2,13 +2,12 @@ import { useEffect, useState } from 'react'
 import { ArrowLeft, Heart, Play } from 'lucide-react'
 import {
   getCobephimDetail,
+  getCombinedBrowsePaged,
   getMephimDetail,
   getMotphimDetail,
   getNguoncDetail,
   getPhimApiDetail,
-  getVsmovCategory,
   getVsmovDetail,
-  getVsmovList,
   searchCobephim,
   searchMephim,
   searchMotphim,
@@ -168,8 +167,17 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
       setLoading(false)
       setMatchingMore(true)
 
-      const key = (primaryDetail?.name || movie.name).split('(')[0].replace(/:/g, ' ').replace(/\s+/g, ' ').trim()
-      const originKey = (primaryDetail?.originName || movie.originName || '').split('(')[0].replace(/:/g, ' ').replace(/\s+/g, ' ').trim()
+      const key = (primaryDetail?.name || movie.name)
+        .split('(')[0]
+        .replace(/[–—-]\s*phần\s*\d+/gi, ' ')
+        .replace(/:/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+      const originKey = (primaryDetail?.originName || movie.originName || '')
+        .split('(')[0]
+        .replace(/:/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
       const year = primaryDetail?.year || movie.year
 
       const enrichFromSecondary = (secDetail: MovieDetail | null) => {
@@ -264,15 +272,22 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
     }
   }, [movie.slug, movie.source])
 
-  // Load truly related movies: prioritize same franchise/series first, then exact genre
+  // Load truly related movies: ONLY same franchise/series or verified same genre (NEVER unrelated trending!)
   useEffect(() => {
     let cancelled = false
+    const VALID_GENRES = new Set([
+      'hanh-dong', 'tinh-cam', 'hai-huoc', 'co-trang', 'tam-ly', 'hinh-su',
+      'chien-tranh', 'the-thao', 'vo-thuat', 'vien-tuong', 'phieu-luu',
+      'khoa-hoc', 'kinh-di', 'am-nhac', 'than-thoai', 'tai-lieu', 'gia-dinh',
+      'chinh-kich', 'bi-an', 'hoc-duong', 'kinh-dien', 'hoat-hinh',
+    ])
     const baseName = (detail?.name || movie.name)
       .split(':')[0]
       .split('–')[0]
       .split('(')[0]
       .replace(/\b(?:phần|season|tập|cuốn|bản)\s*\d+.*$/i, '')
       .trim()
+    const baseTokens = normStr(baseName).split(' ').filter((w) => w.length >= 3)
     const rawCat = detail?.categories?.find((c) => !/chiếu rạp|phim lẻ|phim bộ/i.test(c)) || detail?.categories?.[0] || ''
     const catSlug = rawCat
       .toLowerCase()
@@ -281,32 +296,42 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
       .replace(/đ/g, 'd')
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '')
+    const validCat = VALID_GENRES.has(catSlug) ? catSlug : ''
 
     ;(async () => {
-      const [seriesRes, genreRes] = await Promise.all([
+      const [seriesVs, seriesPa, genreRes] = await Promise.all([
         baseName.length >= 3 ? searchVsmov(baseName).catch(() => [] as MovieItem[]) : Promise.resolve([] as MovieItem[]),
-        catSlug ? getVsmovCategory(catSlug, 1).catch(() => [] as MovieItem[]) : Promise.resolve([] as MovieItem[]),
+        baseName.length >= 3 ? searchPhimApi(baseName).catch(() => [] as MovieItem[]) : Promise.resolve([] as MovieItem[]),
+        validCat ? getCombinedBrowsePaged({ genre: validCat, page: 1 }).then((r) => r.items).catch(() => [] as MovieItem[]) : Promise.resolve([] as MovieItem[]),
       ])
       if (cancelled) return
       const seen = new Set<string>([movie.slug, normStr(detail?.name || movie.name)])
       const merged: MovieItem[] = []
-      for (const m of [...seriesRes, ...genreRes]) {
+
+      // 1. Strict franchise/series matches first (must share a real keyword from baseName)
+      for (const m of [...seriesPa, ...seriesVs]) {
         const nk = normStr(m.name)
-        if (!m.slug || seen.has(m.slug) || (nk && seen.has(nk))) continue
+        const ok = normStr(m.originName || '')
+        const sharesToken = baseTokens.some((t) => nk.includes(t) || ok.includes(t))
+        if (!sharesToken || !m.slug || seen.has(m.slug) || (nk && seen.has(nk))) continue
         seen.add(m.slug)
         if (nk) seen.add(nk)
         merged.push(m)
         if (merged.length >= 12) break
       }
-      if (merged.length >= 4) {
-        setRelatedHeading('Phim Liên Quan')
-        setRelatedMovies(merged)
-      } else {
-        const fallback = await getVsmovList('thinh-hanh', 1).catch(() => [] as MovieItem[])
-        if (cancelled) return
-        setRelatedHeading('Có Thể Bạn Thích')
-        setRelatedMovies(fallback.filter((m) => m.slug !== movie.slug).slice(0, 12))
+
+      // 2. Fill remaining slots ONLY from verified same-genre catalog (no unrelated romance/sitcoms)
+      for (const m of genreRes) {
+        if (merged.length >= 12) break
+        const nk = normStr(m.name)
+        if (!m.slug || seen.has(m.slug) || (nk && seen.has(nk))) continue
+        seen.add(m.slug)
+        if (nk) seen.add(nk)
+        merged.push(m)
       }
+
+      setRelatedHeading('Phim Liên Quan')
+      setRelatedMovies(merged)
     })()
 
     return () => {
@@ -359,8 +384,13 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
 
       <div className="flex flex-col gap-6 md:flex-row">
         <img
-          src={d.posterUrl || d.thumbUrl}
+          src={movie.posterUrl || d.posterUrl || d.thumbUrl}
           alt={d.name}
+          onError={(e) => {
+            const img = e.currentTarget
+            if (d.posterUrl && img.src !== d.posterUrl) img.src = d.posterUrl
+            else if (d.thumbUrl && img.src !== d.thumbUrl) img.src = d.thumbUrl
+          }}
           className="mx-auto aspect-[2/3] w-48 shrink-0 rounded-2xl object-cover shadow-2xl ring-1 ring-white/15 md:mx-0 md:w-56"
         />
         <div className="flex-1 space-y-4">
@@ -375,11 +405,19 @@ export function DetailView({ movie, onBack, onSelectMovie, onPlay }: Props) {
             )}
             {d.quality && <span className="rounded-lg bg-white/10 px-2.5 py-1">{d.quality}</span>}
             {d.lang && <span className="rounded-lg bg-white/10 px-2.5 py-1">{d.lang}</span>}
-            {currentEps.length > 1 && !currentEps.every((e) => /full|trailer|cam|hd/i.test(e.name)) ? (
-              <span className="rounded-lg bg-white/10 px-2.5 py-1">Hiện có {currentEps.length} tập</span>
-            ) : d.episodeCurrent && !/tập\s*0/i.test(d.episodeCurrent) ? (
-              <span className="rounded-lg bg-white/10 px-2.5 py-1">{d.episodeCurrent}</span>
-            ) : null}
+            {(() => {
+              const isSingleMovie =
+                /full/i.test(d.episodeCurrent || '') ||
+                (currentEps.length <= 2 && currentEps.some((e) => /full|cam|hd/i.test(e.name)))
+              if (isSingleMovie) return null
+              if (currentEps.length > 1) {
+                return <span className="rounded-lg bg-white/10 px-2.5 py-1">Hiện có {currentEps.length} tập</span>
+              }
+              if (d.episodeCurrent && !/tập\s*0/i.test(d.episodeCurrent)) {
+                return <span className="rounded-lg bg-white/10 px-2.5 py-1">{d.episodeCurrent}</span>
+              }
+              return null
+            })()}
           </div>
 
           <div className="flex flex-wrap gap-3">

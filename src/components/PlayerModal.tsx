@@ -163,12 +163,23 @@ export function PlayerModal({
     ]
   ).filter((s) => s.svs.length > 0)
 
+  const extractEpNum = (name: string): string => {
+    const m = (name || '').match(/\d+/)
+    return m ? String(Number(m[0])) : (name || '').trim().toLowerCase()
+  }
+
   const handleQuickSwitchSource = (srcId: MovieDetail['source'], svs: EpisodeServer[]) => {
     if (srcId === activeSource || svs.length === 0) return
     const curSec = videoRef.current?.currentTime || currentTime || 0
-    resumeAtSecRef.current = curSec
+    // NEVER overwrite a valid saved resume timestamp with 0 during auto-redirect (e.g. N3 ad-block)
+    if (curSec > 2) {
+      resumeAtSecRef.current = curSec
+    }
     const targetEps = svs[0]?.serverData || []
-    const nextEp = Math.min(epIdx, Math.max(0, targetEps.length - 1))
+    const curEpNum = extractEpNum(currentEp?.name || '')
+    // Match exact episode number across ascending/descending sources (e.g. One Piece Ep 01 stays Ep 01!)
+    const matchedIdx = targetEps.findIndex((e) => extractEpNum(e.name) === curEpNum)
+    const nextEp = matchedIdx >= 0 ? matchedIdx : Math.min(epIdx, Math.max(0, targetEps.length - 1))
     setActiveSource(srcId)
     setActiveServers(svs)
     setServerIdx(0)
@@ -215,6 +226,11 @@ export function PlayerModal({
 
     ;(async () => {
       try {
+        // Optional ?slowTest=1 flag to verify 9s timeout watchdog deterministically on initial source
+        const isSlowTest = new URLSearchParams(window.location.search).get('slowTest') === '1'
+        if (isSlowTest && triedSourcesRef.current.size === 0) {
+          return
+        }
         const resolved = await resolveEpisodeStream(currentEp)
         if (cancelled) return
         setSubtitles(resolved.subtitles)
@@ -273,7 +289,7 @@ export function PlayerModal({
           hls.loadSource(streamUrl)
           hls.attachMedia(video)
           const applySeek = () => {
-            if (resumeAtSecRef.current > 3) {
+            if (resumeAtSecRef.current > 2) {
               const t = resumeAtSecRef.current
               video.currentTime = t
               if (Math.abs(video.currentTime - t) < 3) {
@@ -288,7 +304,9 @@ export function PlayerModal({
             video.play().catch(() => {})
             setLoading(false)
           })
+          video.addEventListener('loadedmetadata', applySeek, { once: true })
           video.addEventListener('canplay', applySeek, { once: true })
+          video.addEventListener('playing', applySeek, { once: true })
           hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, (_e, data) => {
             if (data.subtitleTracks.length > 0 && hls) {
               hls.subtitleTrack = 0

@@ -143,26 +143,64 @@ export async function getVsmovCountryPaged(slug: string, page = 1): Promise<{ it
 }
 
 export async function getVsmovYearPaged(year: string, page = 1): Promise<{ items: MovieItem[]; totalPages: number }> {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = await fetchJson<any>(`https://phimapi.com/v1/api/nam/${year}?page=${page}&limit=20`)
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const items = (data?.data?.items || []).map((it: any): MovieItem => ({
-      name: String(it.name || ''),
-      originName: String(it.origin_name || ''),
-      slug: String(it.slug || ''),
-      posterUrl: fixImg(it.poster_url || it.thumb_url, 'https://phimimg.com'),
-      thumbUrl: fixImg(it.thumb_url || it.poster_url, 'https://phimimg.com'),
-      year: Number(it.year) || Number(year),
-      quality: String(it.quality || 'HD'),
-      episodeCurrent: String(it.episode_current || ''),
-      source: 'phimapi',
-    }))
-    const totalPages = Number(data?.data?.params?.pagination?.totalPages) || 30
-    return { items, totalPages }
-  } catch {
-    return { items: [], totalPages: 1 }
+  return getCombinedBrowsePaged({ year, page })
+}
+
+export async function getCombinedBrowsePaged(opts: {
+  cat?: string
+  genre?: string
+  country?: string
+  year?: string
+  page?: number
+}): Promise<{ items: MovieItem[]; totalPages: number }> {
+  const page = opts.page || 1
+  const cat = opts.cat === 'phim-moi-cap-nhhat' ? 'phim-moi-cap-nhat' : opts.cat || ''
+  const genre = opts.genre || ''
+  const country = opts.country || ''
+  const year = opts.year || ''
+
+  // Use PhimAPI v1 native server-side AND filtering whenever genre/country/year is active
+  if (genre || country || year) {
+    try {
+      const qs = new URLSearchParams({ page: String(page), limit: '24' })
+      let endpoint = ''
+      if (cat === 'phim-bo' || cat === 'phim-le' || cat === 'hoat-hinh') {
+        endpoint = `https://phimapi.com/v1/api/danh-sach/${cat}`
+        if (genre) qs.set('category', genre)
+        if (country) qs.set('country', country)
+        if (year) qs.set('year', year)
+      } else if (genre) {
+        endpoint = `https://phimapi.com/v1/api/the-loai/${genre}`
+        if (country) qs.set('country', country)
+        if (year) qs.set('year', year)
+      } else if (country) {
+        endpoint = `https://phimapi.com/v1/api/quoc-gia/${country}`
+        if (year) qs.set('year', year)
+      } else {
+        endpoint = `https://phimapi.com/v1/api/nam/${year}`
+      }
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const data = await fetchJson<any>(`${endpoint}?${qs.toString()}`)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const items = (data?.data?.items || []).map((it: any): MovieItem => ({
+        name: String(it.name || ''),
+        originName: String(it.origin_name || ''),
+        slug: String(it.slug || ''),
+        posterUrl: fixImg(it.poster_url || it.thumb_url, 'https://phimimg.com'),
+        thumbUrl: fixImg(it.thumb_url || it.poster_url, 'https://phimimg.com'),
+        year: Number(it.year) || (year ? Number(year) : undefined),
+        quality: String(it.quality || 'HD'),
+        episodeCurrent: String(it.episode_current || ''),
+        source: 'phimapi',
+      }))
+      const totalPages = Number(data?.data?.params?.pagination?.totalPages) || (items.length > 0 ? 1 : 0)
+      return { items, totalPages }
+    } catch {
+      return { items: [], totalPages: 0 }
+    }
   }
+
+  return getVsmovListPaged(cat || 'phim-moi-cap-nhat', page)
 }
 
 export async function searchVsmov(keyword: string): Promise<MovieItem[]> {

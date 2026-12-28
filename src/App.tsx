@@ -14,14 +14,11 @@ import {
   Tv,
 } from 'lucide-react'
 import {
+  getCombinedBrowsePaged,
   getPhimApiLatest,
   getTotalMovieCount,
   getVsmovCategory,
-  getVsmovCategoryPaged,
-  getVsmovCountryPaged,
   getVsmovList,
-  getVsmovListPaged,
-  getVsmovYearPaged,
   searchMotphim,
   searchPhimApi,
   searchVsmov,
@@ -539,7 +536,9 @@ export function App() {
         return chosen
       }
 
-      const heroPool = (cleanTrending.length > 0 ? cleanTrending : cleanLatest).filter((m) => m.thumbUrl || m.posterUrl)
+      // Hero Banner: prefer PhimAPI (clean TMDB years & backdrops) first so classic films never show wrong year
+      const cleanPhimApi = dedupeMovies(phimapi).filter((m) => !isUnreleasedMovie(m) && (m.thumbUrl || m.posterUrl))
+      const heroPool = cleanPhimApi.length >= 6 ? cleanPhimApi : [...cleanPhimApi, ...cleanTrending, ...cleanLatest]
       const heroItems = pickDistinct(heroPool, 6)
       setHeroMovies(heroItems)
 
@@ -570,40 +569,25 @@ export function App() {
     return () => clearInterval(t)
   }, [heroMovies.length])
 
-  // Load Browse (supports Category, Genre, Country, Year, and Sort)
+  // Load Browse (true server-side AND filtering for Loại phim + Thể loại + Quốc gia + Năm + accurate totalPages)
   useEffect(() => {
     if (tab !== 'browse') return
     let cancelled = false
     setBrowseLoading(true)
-    const loader = browseGenre
-      ? getVsmovCategoryPaged(browseGenre, browsePage)
-      : browseCountry
-        ? getVsmovCountryPaged(browseCountry, browsePage)
-        : browseYear
-          ? getVsmovYearPaged(browseYear, browsePage)
-          : GENRE_ID_SET.has(browseCat)
-            ? getVsmovCategoryPaged(browseCat, browsePage)
-            : getVsmovListPaged(browseCat === 'phim-moi-cap-nhhat' ? 'phim-moi-cap-nhat' : browseCat, browsePage)
+    const loader = getCombinedBrowsePaged({
+      cat: browseCat,
+      genre: browseGenre,
+      country: browseCountry,
+      year: browseYear,
+      page: browsePage,
+    })
     loader.then(({ items, totalPages }) => {
       if (!cancelled) {
         let finalItems = dedupeMovies(items)
-        // Independent AND combination: Loại phim (phim-bo / phim-le) + Thể loại
-        if (browseGenre && browseCat === 'phim-bo') {
-          finalItems = finalItems.filter(
-            (m) => /tập\s*\d+|hoàn tất/i.test(m.episodeCurrent || '') && !/^full$/i.test((m.episodeCurrent || '').trim())
-          )
-        } else if (browseGenre && browseCat === 'phim-le') {
-          finalItems = finalItems.filter(
-            (m) => /^full$/i.test((m.episodeCurrent || '').trim()) || !/tập\s*\d+/i.test(m.episodeCurrent || '')
-          )
-        }
         if (browseGenre === 'hanh-dong' || browseCat === 'hanh-dong') {
           finalItems = finalItems.filter(
             (m) => !/kỷ niệm|trở lại hogwarts|hậu trường|reunion|anniversary/i.test(`${m.name} ${m.originName || ''}`)
           )
-        }
-        if (browseYear && !(!browseGenre && !browseCountry)) {
-          finalItems = finalItems.filter((m) => String(m.year || '') === browseYear)
         }
         if (browseStatus === 'completed') {
           finalItems = finalItems.filter((m) => /full|hoàn tất/i.test(m.episodeCurrent || ''))
@@ -617,13 +601,8 @@ export function App() {
         } else if (browseSort === 'name') {
           finalItems.sort((a, b) => a.name.localeCompare(b.name, 'vi'))
         }
-        const hasClientFilter = Boolean(
-          (browseGenre && (browseCat === 'phim-bo' || browseCat === 'phim-le')) ||
-            (browseYear && (browseGenre || browseCountry)) ||
-            browseStatus
-        )
         setBrowseMovies(finalItems)
-        setBrowseTotalPages(finalItems.length === 0 ? 0 : hasClientFilter ? 1 : Math.max(1, totalPages))
+        setBrowseTotalPages(finalItems.length === 0 ? 0 : Math.max(1, totalPages))
         setBrowseLoading(false)
         window.scrollTo({ top: 0, behavior: 'smooth' })
       }
@@ -1080,7 +1059,7 @@ export function App() {
                       setBrowsePage(1)
                       navigateUrl(
                         buildBrowseUrl({
-                          cat: draftGenre ? undefined : browseCat,
+                          cat: browseCat,
                           genre: draftGenre,
                           country: draftCountry,
                           year: draftYear,
@@ -1182,23 +1161,17 @@ export function App() {
             {/* Category & Quick Genre Chips */}
             <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
               {BROWSE_TABS.map((t) => {
-                const isActive =
-                  t.id === 'hoat-hinh'
-                    ? browseGenre === 'hoat-hinh' || (!browseGenre && browseCat === 'hoat-hinh')
-                    : !browseGenre && browseCat === t.id
+                const isActive = browseCat === t.id
                 return (
                   <button
                     key={t.id}
                     onClick={() => {
                       setBrowseCat(t.id)
-                      const nextGenre = t.id === 'hoat-hinh' ? 'hoat-hinh' : ''
-                      setBrowseGenre(nextGenre)
-                      setDraftGenre(nextGenre)
                       setBrowsePage(1)
                       navigateUrl(
                         buildBrowseUrl({
-                          cat: nextGenre ? undefined : t.id,
-                          genre: nextGenre,
+                          cat: t.id,
+                          genre: browseGenre,
                           country: browseCountry,
                           year: browseYear,
                           status: browseStatus,

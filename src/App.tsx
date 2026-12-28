@@ -269,7 +269,8 @@ export function App() {
     const ep = servers[serverIdx]?.serverData[epIdx]
     const tapParam = encodeURIComponent(ep?.slug || String(epIdx + 1))
     const srcParam = detail.source !== 'vsmov' ? `&src=${detail.source}` : ''
-    navigateUrl(`/xem-phim/${encodeURIComponent(detail.slug)}?tap=${tapParam}${srcParam}`)
+    const slowParam = new URLSearchParams(window.location.search).get('slowTest') === '1' ? '&slowTest=1' : ''
+    navigateUrl(`/xem-phim/${encodeURIComponent(detail.slug)}?tap=${tapParam}${srcParam}${slowParam}`)
   }
 
   const goBackStep = () => {

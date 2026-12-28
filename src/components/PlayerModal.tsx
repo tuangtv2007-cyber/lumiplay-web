@@ -229,6 +229,7 @@ export function PlayerModal({
         // Optional ?slowTest=1 flag to verify 9s timeout watchdog deterministically on initial source
         const isSlowTest = new URLSearchParams(window.location.search).get('slowTest') === '1'
         if (isSlowTest && triedSourcesRef.current.size === 0) {
+          setHudToast('Đang kiểm thử nguồn chậm (watchdog 9s)...')
           return
         }
         const resolved = await resolveEpisodeStream(currentEp)
@@ -258,6 +259,7 @@ export function PlayerModal({
           if (isAdEmbed && cleanAlt) {
             handleQuickSwitchSource(cleanAlt.id, cleanAlt.svs)
             setHudToast(`Đã bỏ qua quảng cáo nguồn ngoài → chuyển sang ${cleanAlt.label} sạch`)
+            window.setTimeout(() => setHudToast(null), 2600)
             return
           }
           setError(

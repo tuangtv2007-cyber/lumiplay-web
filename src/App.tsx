@@ -7,6 +7,7 @@ import {
   Download,
   Home,
   Play,
+  RefreshCw,
   Search,
   Settings,
   Smartphone,
@@ -14,14 +15,22 @@ import {
   Tv,
 } from 'lucide-react'
 import {
+  getCobephimLatest,
   getCombinedBrowsePaged,
+  getMephimLatest,
+  getMotphimLatest,
+  getNguoncLatest,
   getPhimApiLatest,
   getTotalMovieCount,
   getVsmovCategory,
   getVsmovList,
+  searchCobephim,
+  searchMephim,
   searchMotphim,
+  searchNguonc,
   searchPhimApi,
   searchVsmov,
+  setForceFreshFetch,
 } from './api/movieSources'
 import { MovieCard } from './components/MovieCard'
 import { MovieRow } from './components/MovieRow'
@@ -473,31 +482,71 @@ export function App() {
   const [newSrcName, setNewSrcName] = useState('')
   const [newSrcUrl, setNewSrcUrl] = useState('')
 
-  const pingOneSource = async (src: ApiSourceConfig): Promise<boolean> => {
+  // Pull-to-Refresh state (mobile/tablet touch swipe down at top of page)
+  const [pullDist, setPullDist] = useState(0)
+  const [isPullRefreshing, setIsPullRefreshing] = useState(false)
+  const pullStartYRef = useRef<number | null>(null)
+  const isSyncingRef = useRef(false)
+
+  const pingOneSource = async (
+    src: ApiSourceConfig
+  ): Promise<{ ok: boolean; finalUrl?: string; redirected?: boolean }> => {
     try {
-      const testUrl =
-        src.type === 'phimapi'
-          ? `${src.url.replace(/\/+$/, '')}/danh-sach/phim-moi-cap-nhat?page=1`
-          : src.type === 'vsmov'
-            ? `${src.url.replace(/\/+$/, '')}/api/danh-sach/phim-moi-cap-nhat?page=1`
-            : src.url
-      const res = await fetch(`/api/proxy?url=${encodeURIComponent(testUrl)}`)
-      return res.ok
+      const res = await fetch(
+        `/api/detect-domain?url=${encodeURIComponent(src.url)}&type=${encodeURIComponent(src.type)}`
+      )
+      if (!res.ok) return { ok: false }
+      const data = (await res.json()) as {
+        ok?: boolean
+        finalUrl?: string
+        redirected?: boolean
+      }
+      return {
+        ok: Boolean(data?.ok),
+        finalUrl: typeof data?.finalUrl === 'string' ? data.finalUrl : undefined,
+        redirected: Boolean(data?.redirected),
+      }
     } catch {
-      return false
+      return { ok: false }
     }
   }
 
-  const syncAllSources = async () => {
-    if (isSyncing) return
+  const syncAllSources = async (silent = false, overrideSources?: ApiSourceConfig[]) => {
+    if (isSyncingRef.current) return
+    isSyncingRef.current = true
     setIsSyncing(true)
-    setSyncMsg('Đang đồng bộ & cập nhật phim mới từ tất cả nguồn...')
+    if (!silent) setSyncMsg('Đang dò tên miền & cập nhật phim mới từ tất cả nguồn...')
+
+    const currentSources = overrideSources || sources
     const nextStatus: Record<string, boolean | null> = {}
-    await Promise.all(
-      sources.map(async (s) => {
-        nextStatus[s.id] = s.enabled ? await pingOneSource(s) : null
+    const updatedDomains: string[] = []
+    let sourcesChanged = false
+
+    const checkedSources = await Promise.all(
+      currentSources.map(async (s) => {
+        if (!s.enabled) {
+          nextStatus[s.id] = null
+          return s
+        }
+        const probe = await pingOneSource(s)
+        nextStatus[s.id] = probe.ok
+        if (probe.ok && probe.redirected && probe.finalUrl && probe.finalUrl !== s.url) {
+          sourcesChanged = true
+          updatedDomains.push(`${s.name} → ${probe.finalUrl}`)
+          return { ...s, url: probe.finalUrl }
+        }
+        return s
       })
     )
+
+    if (sourcesChanged) {
+      setSources(checkedSources)
+      saveSources(checkedSources)
+      if (authUser?.role === 'admin') {
+        saveCloudAdminSources(checkedSources)
+      }
+    }
+
     setStatusMap(nextStatus)
     const nowStr = new Date().toLocaleString('vi-VN', {
       hour: '2-digit',
@@ -508,10 +557,58 @@ export function App() {
     })
     setLastSync(nowStr)
     localStorage.setItem('lumiplay_last_sync', nowStr)
+    localStorage.setItem('lumiplay_last_sync_ts', String(Date.now()))
+    localStorage.setItem('lumiplay_last_sync_day', new Date().toDateString())
+
+    setForceFreshFetch(true)
     setSyncNonce((n) => n + 1)
-    setSyncMsg('Đã đồng bộ & cập nhật phim mới từ tất cả nguồn!')
+    getTotalMovieCount()
+      .then((n) => {
+        if (n > 0) setTotalMovies(n)
+      })
+      .catch(() => {})
+    setTimeout(() => setForceFreshFetch(false), 8000)
+
+    const okCount = Object.values(nextStatus).filter((v) => v === true).length
+    const enabledCount = checkedSources.filter((s) => s.enabled).length
+    if (!silent) {
+      if (updatedDomains.length > 0) {
+        setSyncMsg(
+          `Đã tự động đổi tên miền (${updatedDomains.join(', ')}) & đồng bộ ${okCount}/${enabledCount} nguồn!`
+        )
+      } else {
+        setSyncMsg(`Đã đồng bộ & cập nhật phim mới (${okCount}/${enabledCount} nguồn hoạt động)!`)
+      }
+    }
     setIsSyncing(false)
+    isSyncingRef.current = false
   }
+
+  // Auto-sync on startup (if > 60 min or new day), every 60 minutes, and on login
+  useEffect(() => {
+    const lastTs = Number(localStorage.getItem('lumiplay_last_sync_ts') || '0')
+    const lastDay = localStorage.getItem('lumiplay_last_sync_day') || ''
+    const isStale = Date.now() - lastTs > 60 * 60 * 1000 || lastDay !== new Date().toDateString()
+    if (isStale) {
+      syncAllSources(true)
+    }
+    const hourlyTimer = setInterval(() => {
+      syncAllSources(true)
+    }, 60 * 60 * 1000)
+    return () => clearInterval(hourlyTimer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Auto-sync movies & domains whenever user logs in
+  const prevUserIdRef = useRef<string | null>(authUser?.id || null)
+  useEffect(() => {
+    const curId = authUser?.id || null
+    if (curId && curId !== prevUserIdRef.current) {
+      syncAllSources(true)
+    }
+    prevUserIdRef.current = curId
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authUser?.id])
 
   // Dynamic document title & meta tags for non-detail routes
   useEffect(() => {
@@ -537,22 +634,35 @@ export function App() {
     }
   }, [tab, selectedMovie, playerState, query, browseGenre, browseCat])
 
-  // Load Home (deduplicated & distinct per section)
+  // Load Home (deduplicated & merged across all 6 enabled sources N1–N6)
   useEffect(() => {
     let cancelled = false
     setHomeLoading(true)
     Promise.all([
       getVsmovList('phim-moi-cap-nhat', 1),
       getPhimApiLatest(1),
+      getNguoncLatest(1),
+      getMotphimLatest(),
+      getCobephimLatest(),
+      getMephimLatest(),
       getVsmovList('thinh-hanh', 1),
       getVsmovList('phim-bo', 1),
       getVsmovList('phim-le', 1),
       getVsmovList('phim-le', 2),
       getVsmovCategory('hoat-hinh', 1),
       getVsmovCategory('hoat-hinh', 2),
-    ]).then(([latest, phimapi, trending, series, movies1, movies2, anime1, anime2]) => {
+    ]).then(([latest, phimapi, nguonc, motphim, cobephim, mephim, trending, series, movies1, movies2, anime1, anime2]) => {
       if (cancelled) return
-      const cleanLatest = dedupeMovies([...latest, ...phimapi]).filter((m) => !isUnreleasedMovie(m))
+      // Interleave latest movies across all 6 sources so every enabled source contributes fresh titles
+      const pools = [latest, phimapi, nguonc, motphim, cobephim, mephim]
+      const interleaved: MovieItem[] = []
+      const maxLen = Math.max(...pools.map((p) => p.length), 0)
+      for (let i = 0; i < maxLen; i++) {
+        for (const p of pools) {
+          if (p[i]) interleaved.push(p[i])
+        }
+      }
+      const cleanLatest = dedupeMovies(interleaved).filter((m) => !isUnreleasedMovie(m))
       const cleanTrending = dedupeMovies(trending).filter((m) => !isUnreleasedMovie(m))
       const cleanSeries = dedupeMovies(series).filter((m) => !isUnreleasedMovie(m))
       const cleanAnime = dedupeMovies([...anime1, ...anime2]).filter((m) => !isUnreleasedMovie(m))
@@ -681,12 +791,19 @@ export function App() {
         const timeoutPromise = new Promise<never>((_, reject) => {
           timeoutId = setTimeout(() => reject(new Error('TIMEOUT')), 10000)
         })
-        const [vs, pa, mp] = await Promise.race([
-          Promise.all([searchVsmov(q), searchPhimApi(q), searchMotphim(q)]),
+        const [vs, pa, nc, mp, cb, me] = await Promise.race([
+          Promise.all([
+            searchVsmov(q),
+            searchPhimApi(q),
+            searchNguonc(q),
+            searchMotphim(q),
+            searchCobephim(q),
+            searchMephim(q),
+          ]),
           timeoutPromise,
         ])
         if (cancelled) return
-        const merged = dedupeMovies([...vs, ...pa, ...mp]).filter((m) => !isUnreleasedMovie(m))
+        const merged = dedupeMovies([...vs, ...pa, ...nc, ...mp, ...cb, ...me]).filter((m) => !isUnreleasedMovie(m))
         const ranked = merged
           .map((m) => ({ m, r: rankMovie(m) }))
           .filter((x) => x.r < 3)
@@ -713,8 +830,70 @@ export function App() {
 
   const hero = heroMovies[heroIdx]
 
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (playerState || isPullRefreshing || window.scrollY > 2) {
+      pullStartYRef.current = null
+      return
+    }
+    pullStartYRef.current = e.touches[0]?.clientY ?? null
+  }
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (pullStartYRef.current === null || playerState || isPullRefreshing) return
+    if (window.scrollY > 2) {
+      pullStartYRef.current = null
+      setPullDist(0)
+      return
+    }
+    const dy = (e.touches[0]?.clientY ?? 0) - pullStartYRef.current
+    if (dy > 8) {
+      setPullDist(Math.min(92, Math.round(dy * 0.48)))
+    } else {
+      setPullDist(0)
+    }
+  }
+
+  const handleTouchEnd = async () => {
+    pullStartYRef.current = null
+    if (pullDist >= 56 && !isPullRefreshing) {
+      setIsPullRefreshing(true)
+      setPullDist(52)
+      await syncAllSources(false)
+      setIsPullRefreshing(false)
+      setPullDist(0)
+    } else {
+      setPullDist(0)
+    }
+  }
+
   return (
-    <div className="min-h-screen bg-[#0A0A14] text-[#F4F6FA]">
+    <div
+      className="min-h-screen bg-[#0A0A14] text-[#F4F6FA]"
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+    >
+      {/* Touch Pull-to-Refresh Indicator */}
+      {(pullDist > 12 || isPullRefreshing) && (
+        <div
+          style={{ height: `${isPullRefreshing ? 52 : pullDist}px` }}
+          className="fixed left-0 right-0 top-14 z-40 flex items-center justify-center overflow-hidden transition-all duration-150"
+        >
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#F5C451]/40 bg-[#141826]/95 px-4 py-1.5 text-xs font-bold text-[#F5C451] shadow-xl backdrop-blur-md">
+            <RefreshCw
+              size={14}
+              className={isPullRefreshing ? 'animate-spin' : pullDist >= 56 ? 'rotate-180 transition-transform' : 'transition-transform'}
+            />
+            <span>
+              {isPullRefreshing
+                ? 'Đang đồng bộ & cập nhật phim mới...'
+                : pullDist >= 56
+                  ? 'Thả tay để tải lại trang'
+                  : 'Vuốt xuống để tải lại'}
+            </span>
+          </div>
+        </div>
+      )}
       {/* Cobephim-style Glass Header with Inline Search */}
       <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-[#0B0D17]/80 backdrop-blur-xl">
         <div className="mx-auto flex max-w-[1440px] items-center gap-4 px-4 py-3 sm:px-6 lg:px-10">
@@ -1612,7 +1791,7 @@ export function App() {
             <div className={`grid gap-3 ${authUser?.role === 'admin' ? 'grid-cols-2' : 'grid-cols-2'}`}>
               <button
                 disabled={isSyncing}
-                onClick={syncAllSources}
+                onClick={() => syncAllSources(false)}
                 className="rounded-xl bg-[#F5C451] py-2.5 text-xs font-extrabold text-[#0A0A14] shadow-lg transition hover:brightness-110 disabled:opacity-50 sm:text-sm"
               >
                 {isSyncing ? 'Đang đồng bộ...' : 'Đồng bộ & Cập nhật phim'}
@@ -1640,7 +1819,7 @@ export function App() {
 
             {lastSync && (
               <p className="text-xs text-white/50">
-                Tự động đồng bộ mỗi khi mở web • Lần cập nhật gần nhất: {lastSync}
+                Tự động dò tên miền & cập nhật phim mỗi giờ, mỗi ngày & khi đăng nhập • Gần nhất: {lastSync}
               </p>
             )}
             {syncMsg && <p className="text-xs font-semibold text-emerald-400">{syncMsg}</p>}
@@ -1770,28 +1949,72 @@ export function App() {
                         />
                         <div className="flex gap-2">
                           <button
-                            onClick={() => {
-                              const clean = editUrl.trim().endsWith('/') ? editUrl.trim() : `${editUrl.trim()}/`
+                            onClick={async () => {
+                              const raw = editUrl.trim()
+                              if (!raw) return
+                              const clean = raw.endsWith('/') ? raw : `${raw}/`
                               const next = sources.map((s) => (s.id === src.id ? { ...s, url: clean } : s))
                               setSources(next)
                               saveSources(next)
-                              setSyncMsg(`Đã lưu tên miền cho ${src.name}`)
+                              if (authUser?.role === 'admin') {
+                                saveCloudAdminSources(next)
+                              }
+                              setSyncMsg(`Đã lưu tên miền mới cho ${src.name} — đang kiểm tra & cập nhật phim...`)
+                              const updated = next.find((s) => s.id === src.id) || { ...src, url: clean }
+                              const probe = await pingOneSource(updated)
+                              setStatusMap((prev) => ({ ...prev, [src.id]: probe.ok }))
+                              if (probe.ok) {
+                                if (probe.redirected && probe.finalUrl && probe.finalUrl !== clean) {
+                                  const autoFixed = next.map((s) =>
+                                    s.id === src.id ? { ...s, url: probe.finalUrl! } : s
+                                  )
+                                  setSources(autoFixed)
+                                  saveSources(autoFixed)
+                                  setEditUrl(probe.finalUrl)
+                                  if (authUser?.role === 'admin') saveCloudAdminSources(autoFixed)
+                                  setSyncMsg(`${src.name}: Tự động nhận diện tên miền mới ${probe.finalUrl} & đang tải phim!`)
+                                } else {
+                                  setSyncMsg(`${src.name}: Đã lưu & kết nối thành công! Đang cập nhật danh sách phim...`)
+                                }
+                                setForceFreshFetch(true)
+                                setSyncNonce((n) => n + 1)
+                                setTimeout(() => setForceFreshFetch(false), 8000)
+                              } else {
+                                setSyncMsg(`${src.name}: Đã lưu nhưng tên miền không phản hồi hoặc không có dữ liệu phim!`)
+                              }
                             }}
                             className="flex-1 rounded-xl bg-[#F5C451] py-2 text-xs font-bold text-[#0A0A14]"
                           >
-                            Lưu
+                            Lưu & Cập nhật
                           </button>
                           <button
                             onClick={async () => {
-                              setSyncMsg(`Đang kiểm tra ${src.name}...`)
-                              const ok = await pingOneSource(src)
-                              setStatusMap((prev) => ({ ...prev, [src.id]: ok }))
-                              setSyncMsg(ok ? `${src.name}: Đã kết nối & cập nhật!` : `${src.name}: Không kết nối được.`)
-                              if (ok) setSyncNonce((n) => n + 1)
+                              setSyncMsg(`Đang dò tên miền & kiểm tra ${src.name}...`)
+                              const probe = await pingOneSource(src)
+                              setStatusMap((prev) => ({ ...prev, [src.id]: probe.ok }))
+                              if (probe.ok) {
+                                if (probe.redirected && probe.finalUrl && probe.finalUrl !== src.url) {
+                                  const next = sources.map((s) =>
+                                    s.id === src.id ? { ...s, url: probe.finalUrl! } : s
+                                  )
+                                  setSources(next)
+                                  saveSources(next)
+                                  setEditUrl(probe.finalUrl)
+                                  if (authUser?.role === 'admin') saveCloudAdminSources(next)
+                                  setSyncMsg(`${src.name}: Phát hiện tên miền mới ${probe.finalUrl} — đã tự cập nhật!`)
+                                } else {
+                                  setSyncMsg(`${src.name}: Đã kết nối & cập nhật phim mới!`)
+                                }
+                                setForceFreshFetch(true)
+                                setSyncNonce((n) => n + 1)
+                                setTimeout(() => setForceFreshFetch(false), 8000)
+                              } else {
+                                setSyncMsg(`${src.name}: Không kết nối được hoặc tên miền đã chết.`)
+                              }
                             }}
                             className="flex-1 rounded-xl bg-white/10 py-2 text-xs font-bold text-white hover:bg-white/20"
                           >
-                            Cập nhật
+                            Dò & Kiểm tra
                           </button>
                         </div>
                       </div>

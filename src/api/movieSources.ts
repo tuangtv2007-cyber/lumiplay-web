@@ -1,8 +1,44 @@
+import { loadSources } from '../store/localStore'
 import type { EpisodeItem, EpisodeServer, MovieDetail, MovieItem, ResolvedStream, SubtitleTrack } from '../types/movie'
 
-export function proxyUrl(url: string, referer = ''): string {
+let forceFreshFetch = false
+
+export function setForceFreshFetch(v: boolean) {
+  forceFreshFetch = v
+}
+
+export function getSourceBase(type: 'vsmov' | 'phimapi' | 'nguonc' | 'motphim' | 'cobephim' | 'mephim'): string {
+  const defaults: Record<string, string> = {
+    vsmov: 'https://vsmov.com',
+    phimapi: 'https://phimapi.com',
+    nguonc: 'https://phim.nguonc.com',
+    motphim: 'https://motphimo.com',
+    cobephim: 'https://cobephim.skin',
+    mephim: 'https://mephim.cc',
+  }
+  try {
+    const found = loadSources().find((s) => s.type === type || s.id === type)
+    if (found?.url) return found.url.replace(/\/+$/, '')
+  } catch {
+    // ignore
+  }
+  return defaults[type]
+}
+
+export function isSourceEnabled(type: 'vsmov' | 'phimapi' | 'nguonc' | 'motphim' | 'cobephim' | 'mephim'): boolean {
+  try {
+    const found = loadSources().find((s) => s.type === type || s.id === type)
+    if (found) return found.enabled
+  } catch {
+    // ignore
+  }
+  return true
+}
+
+export function proxyUrl(url: string, referer = '', noCache = forceFreshFetch): string {
   const params = new URLSearchParams({ url })
   if (referer) params.set('referer', referer)
+  if (noCache) params.set('nocache', '1')
   return `/api/proxy?${params.toString()}`
 }
 
@@ -53,17 +89,19 @@ function decodeHtml(text: string): string {
 
 // ── 1. VSMOV ──────────────────────────────────────────────────────────────
 export async function getVsmovListPaged(type: string, page = 1): Promise<{ items: MovieItem[]; totalPages: number }> {
+  if (!isSourceEnabled('vsmov')) return { items: [], totalPages: 1 }
+  const base = getSourceBase('vsmov')
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = await fetchJson<any>(`https://vsmov.com/api/danh-sach/${type}?page=${page}`)
+    const data = await fetchJson<any>(`${base}/api/danh-sach/${type}?page=${page}`)
     const items = (data?.items || []).map(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (it: any): MovieItem => ({
         name: String(it.name || ''),
         originName: String(it.origin_name || ''),
         slug: String(it.slug || ''),
-        posterUrl: fixImg(it.poster_url || it.thumb_url, 'https://vsmov.com'),
-        thumbUrl: fixImg(it.thumb_url || it.poster_url, 'https://vsmov.com'),
+        posterUrl: fixImg(it.poster_url || it.thumb_url, base),
+        thumbUrl: fixImg(it.thumb_url || it.poster_url, base),
         year: Number(it.year) || undefined,
         quality: typeof it.quality === 'string' ? it.quality : 'HD',
         lang: typeof it.lang === 'string' ? it.lang : '',
@@ -87,17 +125,19 @@ export async function getVsmovList(type: string, page = 1): Promise<MovieItem[]>
 }
 
 export async function getVsmovCategoryPaged(slug: string, page = 1): Promise<{ items: MovieItem[]; totalPages: number }> {
+  if (!isSourceEnabled('vsmov')) return { items: [], totalPages: 1 }
+  const base = getSourceBase('vsmov')
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = await fetchJson<any>(`https://vsmov.com/api/the-loai/${slug}?page=${page}`)
+    const data = await fetchJson<any>(`${base}/api/the-loai/${slug}?page=${page}`)
     const items = (data?.items || []).map(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (it: any): MovieItem => ({
         name: String(it.name || ''),
         originName: String(it.origin_name || ''),
         slug: String(it.slug || ''),
-        posterUrl: fixImg(it.poster_url || it.thumb_url, 'https://vsmov.com'),
-        thumbUrl: fixImg(it.thumb_url || it.poster_url, 'https://vsmov.com'),
+        posterUrl: fixImg(it.poster_url || it.thumb_url, base),
+        thumbUrl: fixImg(it.thumb_url || it.poster_url, base),
         year: Number(it.year) || undefined,
         quality: typeof it.quality === 'string' ? it.quality : 'HD',
         episodeCurrent: typeof it.episode_current === 'string' ? it.episode_current : '',
@@ -120,16 +160,18 @@ export async function getVsmovCategory(slug: string, page = 1): Promise<MovieIte
 }
 
 export async function getVsmovCountryPaged(slug: string, page = 1): Promise<{ items: MovieItem[]; totalPages: number }> {
+  if (!isSourceEnabled('vsmov')) return { items: [], totalPages: 1 }
+  const base = getSourceBase('vsmov')
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = await fetchJson<any>(`https://vsmov.com/api/quoc-gia/${slug}?page=${page}`)
+    const data = await fetchJson<any>(`${base}/api/quoc-gia/${slug}?page=${page}`)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const items = (data?.items || []).map((it: any): MovieItem => ({
       name: String(it.name || ''),
       originName: String(it.origin_name || ''),
       slug: String(it.slug || ''),
-      posterUrl: fixImg(it.poster_url || it.thumb_url, 'https://vsmov.com'),
-      thumbUrl: fixImg(it.thumb_url || it.poster_url, 'https://vsmov.com'),
+      posterUrl: fixImg(it.poster_url || it.thumb_url, base),
+      thumbUrl: fixImg(it.thumb_url || it.poster_url, base),
       year: Number(it.year) || undefined,
       quality: typeof it.quality === 'string' ? it.quality : 'HD',
       episodeCurrent: typeof it.episode_current === 'string' ? it.episode_current : '',
@@ -161,23 +203,24 @@ export async function getCombinedBrowsePaged(opts: {
 
   // Use PhimAPI v1 native server-side AND filtering whenever genre/country/year is active
   if (genre || country || year) {
+    const paBase = getSourceBase('phimapi')
     try {
       const qs = new URLSearchParams({ page: String(page), limit: '24' })
       let endpoint = ''
       if (cat === 'phim-bo' || cat === 'phim-le' || cat === 'hoat-hinh') {
-        endpoint = `https://phimapi.com/v1/api/danh-sach/${cat}`
+        endpoint = `${paBase}/v1/api/danh-sach/${cat}`
         if (genre) qs.set('category', genre)
         if (country) qs.set('country', country)
         if (year) qs.set('year', year)
       } else if (genre) {
-        endpoint = `https://phimapi.com/v1/api/the-loai/${genre}`
+        endpoint = `${paBase}/v1/api/the-loai/${genre}`
         if (country) qs.set('country', country)
         if (year) qs.set('year', year)
       } else if (country) {
-        endpoint = `https://phimapi.com/v1/api/quoc-gia/${country}`
+        endpoint = `${paBase}/v1/api/quoc-gia/${country}`
         if (year) qs.set('year', year)
       } else {
-        endpoint = `https://phimapi.com/v1/api/nam/${year}`
+        endpoint = `${paBase}/v1/api/nam/${year}`
       }
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const data = await fetchJson<any>(`${endpoint}?${qs.toString()}`)
@@ -204,17 +247,19 @@ export async function getCombinedBrowsePaged(opts: {
 }
 
 export async function searchVsmov(keyword: string): Promise<MovieItem[]> {
+  if (!isSourceEnabled('vsmov')) return []
+  const base = getSourceBase('vsmov')
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = await fetchJson<any>(`https://vsmov.com/api/tim-kiem?keyword=${encodeURIComponent(keyword)}&page=1`)
+    const data = await fetchJson<any>(`${base}/api/tim-kiem?keyword=${encodeURIComponent(keyword)}&page=1`)
     const items = data?.items || []
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return items.map((it: any): MovieItem => ({
       name: String(it.name || ''),
       originName: String(it.origin_name || ''),
       slug: String(it.slug || ''),
-      posterUrl: fixImg(it.poster_url || it.thumb_url, 'https://vsmov.com'),
-      thumbUrl: fixImg(it.thumb_url || it.poster_url, 'https://vsmov.com'),
+      posterUrl: fixImg(it.poster_url || it.thumb_url, base),
+      thumbUrl: fixImg(it.thumb_url || it.poster_url, base),
       year: Number(it.year) || undefined,
       quality: typeof it.quality === 'string' ? it.quality : 'HD',
       episodeCurrent: typeof it.episode_current === 'string' ? it.episode_current : '',
@@ -226,9 +271,10 @@ export async function searchVsmov(keyword: string): Promise<MovieItem[]> {
 }
 
 export async function getVsmovDetail(slug: string): Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }> {
+  const base = getSourceBase('vsmov')
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = await fetchJson<any>(`https://vsmov.com/api/phim/${slug}`)
+    const data = await fetchJson<any>(`${base}/api/phim/${slug}`)
     const m = data?.movie
     if (!m) return { detail: null, servers: [] }
     const detail: MovieDetail = {
@@ -236,8 +282,8 @@ export async function getVsmovDetail(slug: string): Promise<{ detail: MovieDetai
       originName: String(m.origin_name || ''),
       slug: String(m.slug || slug),
       content: String(m.content || '').replace(/<[^>]+>/g, ''),
-      posterUrl: fixImg(m.poster_url || m.thumb_url, 'https://vsmov.com'),
-      thumbUrl: fixImg(m.thumb_url || m.poster_url, 'https://vsmov.com'),
+      posterUrl: fixImg(m.poster_url || m.thumb_url, base),
+      thumbUrl: fixImg(m.thumb_url || m.poster_url, base),
       year: Number(m.year) || undefined,
       quality: typeof m.quality === 'string' ? m.quality : 'HD',
       lang: typeof m.lang === 'string' ? m.lang : 'Vietsub',
@@ -266,9 +312,11 @@ export async function getVsmovDetail(slug: string): Promise<{ detail: MovieDetai
 
 // ── 2. CineStream (PhimAPI / KKPhim) ─────────────────────────────────────
 export async function getPhimApiLatest(page = 1): Promise<MovieItem[]> {
+  if (!isSourceEnabled('phimapi')) return []
+  const base = getSourceBase('phimapi')
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = await fetchJson<any>(`https://phimapi.com/danh-sach/phim-moi-cap-nhat?page=${page}`)
+    const data = await fetchJson<any>(`${base}/danh-sach/phim-moi-cap-nhat?page=${page}`)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return (data?.items || []).map((it: any): MovieItem => ({
       name: String(it.name || ''),
@@ -286,9 +334,11 @@ export async function getPhimApiLatest(page = 1): Promise<MovieItem[]> {
 }
 
 export async function searchPhimApi(keyword: string): Promise<MovieItem[]> {
+  if (!isSourceEnabled('phimapi')) return []
+  const base = getSourceBase('phimapi')
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = await fetchJson<any>(`https://phimapi.com/v1/api/tim-kiem?keyword=${encodeURIComponent(keyword)}&limit=20`)
+    const data = await fetchJson<any>(`${base}/v1/api/tim-kiem?keyword=${encodeURIComponent(keyword)}&limit=20`)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return (data?.data?.items || []).map((it: any): MovieItem => ({
       name: String(it.name || ''),
@@ -307,9 +357,10 @@ export async function searchPhimApi(keyword: string): Promise<MovieItem[]> {
 }
 
 export async function getPhimApiDetail(slug: string): Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }> {
+  const base = getSourceBase('phimapi')
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = await fetchJson<any>(`https://phimapi.com/phim/${slug}`)
+    const data = await fetchJson<any>(`${base}/phim/${slug}`)
     const m = data?.movie
     if (!m) return { detail: null, servers: [] }
     const detail: MovieDetail = {
@@ -347,9 +398,11 @@ export async function getPhimApiDetail(slug: string): Promise<{ detail: MovieDet
 
 // ── 2b. NguonC (phim.nguonc.com) ─────────────────────────────────────────
 export async function getNguoncLatest(page = 1): Promise<MovieItem[]> {
+  if (!isSourceEnabled('nguonc')) return []
+  const base = getSourceBase('nguonc')
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = await fetchJson<any>(`https://phim.nguonc.com/api/films/phim-moi-cap-nhat?page=${page}`)
+    const data = await fetchJson<any>(`${base}/api/films/phim-moi-cap-nhat?page=${page}`)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return (data?.items || []).map((it: any): MovieItem => ({
       name: String(it.name || ''),
@@ -367,9 +420,11 @@ export async function getNguoncLatest(page = 1): Promise<MovieItem[]> {
 }
 
 export async function searchNguonc(keyword: string): Promise<MovieItem[]> {
+  if (!isSourceEnabled('nguonc')) return []
+  const base = getSourceBase('nguonc')
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = await fetchJson<any>(`https://phim.nguonc.com/api/films/search?keyword=${encodeURIComponent(keyword)}`)
+    const data = await fetchJson<any>(`${base}/api/films/search?keyword=${encodeURIComponent(keyword)}`)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return (data?.items || []).map((it: any): MovieItem => ({
       name: String(it.name || ''),
@@ -387,9 +442,10 @@ export async function searchNguonc(keyword: string): Promise<MovieItem[]> {
 }
 
 export async function getNguoncDetail(slug: string): Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }> {
+  const base = getSourceBase('nguonc')
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = await fetchJson<any>(`https://phim.nguonc.com/api/film/${slug}`)
+    const data = await fetchJson<any>(`${base}/api/film/${slug}`)
     const m = data?.movie
     if (!m) return { detail: null, servers: [] }
     const detail: MovieDetail = {
@@ -423,8 +479,8 @@ export async function getNguoncDetail(slug: string): Promise<{ detail: MovieDeta
   }
 }
 
-// ── 3. MotPhim (motphime.com) ────────────────────────────────────────────
-function parseMotphimCards(html: string, limit = 16): MovieItem[] {
+// ── 3. MotPhim (dynamic domain) ──────────────────────────────────────────
+function parseMotphimCards(html: string, base: string, limit = 16): MovieItem[] {
   const seen = new Set<string>()
   const out: MovieItem[] = []
   const rx = /href="https?:\/\/[^"]*\/phim\/([a-z0-9-]+)\/?"[^>]*title="([^"]{2,150})"[\s\S]{0,600}?(?:data-original|src)="([^"]+\.(?:webp|jpg|jpeg|png)[^"]*)"/gi
@@ -433,7 +489,7 @@ function parseMotphimCards(html: string, limit = 16): MovieItem[] {
     const slug = m[1].trim()
     if (!slug || seen.has(slug)) continue
     seen.add(slug)
-    const img = fixImg(m[3], 'https://motphime.com')
+    const img = fixImg(m[3], base)
     out.push({
       name: decodeHtml(m[2]),
       slug,
@@ -446,23 +502,37 @@ function parseMotphimCards(html: string, limit = 16): MovieItem[] {
   return out
 }
 
-export async function searchMotphim(keyword: string): Promise<MovieItem[]> {
+export async function getMotphimLatest(): Promise<MovieItem[]> {
+  if (!isSourceEnabled('motphim')) return []
+  const base = getSourceBase('motphim')
   try {
-    const html = await fetchText(`https://motphime.com/?s=${encodeURIComponent(keyword)}`, 'https://motphime.com/')
-    return parseMotphimCards(html, 20)
+    const html = await fetchText(`${base}/`, `${base}/`)
+    return parseMotphimCards(html, base, 12)
+  } catch {
+    return []
+  }
+}
+
+export async function searchMotphim(keyword: string): Promise<MovieItem[]> {
+  if (!isSourceEnabled('motphim')) return []
+  const base = getSourceBase('motphim')
+  try {
+    const html = await fetchText(`${base}/?s=${encodeURIComponent(keyword)}`, `${base}/`)
+    return parseMotphimCards(html, base, 20)
   } catch {
     return []
   }
 }
 
 export async function getMotphimDetail(slug: string): Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }> {
+  const base = getSourceBase('motphim')
   try {
-    const html = await fetchText(`https://motphime.com/phim/${slug}/`, 'https://motphime.com/')
+    const html = await fetchText(`${base}/phim/${slug}/`, `${base}/`)
     const title = decodeHtml(html.match(/<meta property="og:title" content="([^"]+)"/)?.[1] || slug)
       .split(' - Motphim')[0]
       .split(' | ')[0]
     const desc = decodeHtml(html.match(/<meta property="og:description" content="([^"]+)"/)?.[1] || '')
-    const poster = fixImg(html.match(/<meta property="og:image" content="([^"]+)"/)?.[1] || '', 'https://motphime.com')
+    const poster = fixImg(html.match(/<meta property="og:image" content="([^"]+)"/)?.[1] || '', base)
 
     const serverMap = new Map<string, EpisodeItem[]>()
     const seen = new Set<string>()
@@ -487,7 +557,7 @@ export async function getMotphimDetail(slug: string): Promise<{ detail: MovieDet
     const firstWatch = html.match(new RegExp(`href="(https?://[^"]*/xem-phim/${slug}/[^"]+)"`))?.[1]
     const total = Array.from(serverMap.values()).reduce((s, a) => s + a.length, 0)
     if (firstWatch && total <= 1) {
-      const watchHtml = await fetchText(firstWatch, `https://motphime.com/phim/${slug}/`)
+      const watchHtml = await fetchText(firstWatch, `${base}/phim/${slug}/`)
       extractEps(watchHtml)
     }
 
@@ -515,12 +585,44 @@ export async function getMotphimDetail(slug: string): Promise<{ detail: MovieDet
   }
 }
 
+export async function getCobephimLatest(): Promise<MovieItem[]> {
+  if (!isSourceEnabled('cobephim')) return []
+  const base = getSourceBase('cobephim')
+  try {
+    const html = await fetchText(`${base}/`, `${base}/`)
+    const seen = new Set<string>()
+    const out: MovieItem[] = []
+    const rx = /href="(?:https?:\/\/[^"]*)?\/phim\/([a-z0-9-]+)"[^>]*>[\s\S]{0,600}?(?:data-src|src)="([^"]+\.(?:webp|jpg|jpeg|png)[^"]*)"[\s\S]{0,300}?(?:alt|title)="([^"]{2,150})"/gi
+    let m: RegExpExecArray | null
+    while ((m = rx.exec(html)) !== null && out.length < 12) {
+      const slug = m[1].trim()
+      if (!slug || seen.has(slug)) continue
+      seen.add(slug)
+      const img = fixImg(m[2], base)
+      out.push({
+        name: decodeHtml(m[3]),
+        slug,
+        posterUrl: img,
+        thumbUrl: img,
+        quality: 'HD',
+        source: 'cobephim',
+      })
+    }
+    if (out.length > 0) return out
+    return await searchCobephim('2026')
+  } catch {
+    return []
+  }
+}
+
 export async function searchCobephim(keyword: string): Promise<MovieItem[]> {
+  if (!isSourceEnabled('cobephim')) return []
+  const base = getSourceBase('cobephim')
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const data = await fetchJson<any>(
       `https://egluy2hhb21vaw5ndw9pbmhl.darkbytes.xyz/api/v1/movie/search?q=${encodeURIComponent(keyword)}`,
-      'https://cobephim.help/'
+      `${base}/`
     )
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return (data?.result || []).map((it: any): MovieItem => ({
@@ -539,8 +641,9 @@ export async function searchCobephim(keyword: string): Promise<MovieItem[]> {
 }
 
 export async function getCobephimDetail(slug: string): Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }> {
+  const base = getSourceBase('cobephim')
   try {
-    const html = await fetchText(`https://cobephim.help/phim/${slug}/tap-latest`, 'https://cobephim.help/')
+    const html = await fetchText(`${base}/phim/${slug}/tap-latest`, `${base}/`)
     const title = decodeHtml(html.match(/<meta property="og:title" content="([^"]+)"/)?.[1] || slug)
       .replace(/^Xem phim\s+/i, '')
       .split(' - ')[0]
@@ -562,9 +665,40 @@ export async function getCobephimDetail(slug: string): Promise<{ detail: MovieDe
   }
 }
 
-export async function searchMephim(keyword: string): Promise<MovieItem[]> {
+export async function getMephimLatest(): Promise<MovieItem[]> {
+  if (!isSourceEnabled('mephim')) return []
+  const base = getSourceBase('mephim')
   try {
-    const html = await fetchText(`https://mephim.cc/tim-kiem?q=${encodeURIComponent(keyword)}`, 'https://mephim.cc/')
+    const html = await fetchText(`${base}/`, `${base}/`)
+    const seen = new Set<string>()
+    const out: MovieItem[] = []
+    const rx = /\/phim\/([a-z0-9-]{3,})/g
+    let m: RegExpExecArray | null
+    while ((m = rx.exec(html)) !== null && out.length < 10) {
+      const slug = m[1]
+      if (seen.has(slug)) continue
+      seen.add(slug)
+      const title = slug.split('-').map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(' ')
+      out.push({
+        name: title,
+        slug,
+        posterUrl: `https://cdn.phimsrv.com/${slug}/poster_300.webp`,
+        thumbUrl: `https://cdn.phimsrv.com/${slug}/thumb_original.webp`,
+        quality: 'HD',
+        source: 'mephim',
+      })
+    }
+    return out
+  } catch {
+    return []
+  }
+}
+
+export async function searchMephim(keyword: string): Promise<MovieItem[]> {
+  if (!isSourceEnabled('mephim')) return []
+  const base = getSourceBase('mephim')
+  try {
+    const html = await fetchText(`${base}/tim-kiem?q=${encodeURIComponent(keyword)}`, `${base}/`)
     const seen = new Set<string>()
     const out: MovieItem[] = []
     const rx = /\/phim\/([a-z0-9-]{3,})/g
@@ -590,8 +724,9 @@ export async function searchMephim(keyword: string): Promise<MovieItem[]> {
 }
 
 export async function getMephimDetail(slug: string): Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }> {
+  const base = getSourceBase('mephim')
   try {
-    const html = await fetchText(`https://mephim.cc/phim/${slug}`, 'https://mephim.cc/')
+    const html = await fetchText(`${base}/phim/${slug}`, `${base}/`)
     const m3u8 = html.match(/https?:\/\/[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*/)?.[0] || ''
     const servers: EpisodeServer[] = m3u8
       ? [{ serverName: 'MePhim #1', serverData: [{ name: 'Full', slug: 'full', linkEmbed: '', linkM3u8: m3u8 }] }]
@@ -627,15 +762,15 @@ export async function getTotalMovieCount(): Promise<number> {
 
   const results = await Promise.allSettled([
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    fetchJson<any>('https://vsmov.com/api/danh-sach/phim-moi-cap-nhat?page=1').then(
+    fetchJson<any>(`${getSourceBase('vsmov')}/api/danh-sach/phim-moi-cap-nhat?page=1`).then(
       (d) => Number(d?.pagination?.totalItems) || Number(d?.totalItems) || 0
     ),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    fetchJson<any>('https://phimapi.com/danh-sach/phim-moi-cap-nhat?page=1').then(
+    fetchJson<any>(`${getSourceBase('phimapi')}/danh-sach/phim-moi-cap-nhat?page=1`).then(
       (d) => Number(d?.pagination?.totalItems) || 0
     ),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    fetchJson<any>('https://phim.nguonc.com/api/films/phim-moi-cap-nhat?page=1').then(
+    fetchJson<any>(`${getSourceBase('nguonc')}/api/films/phim-moi-cap-nhat?page=1`).then(
       (d) => Number(d?.paginate?.total_items) || 0
     ),
   ])
@@ -669,15 +804,16 @@ export async function resolveEpisodeStream(episode: EpisodeItem): Promise<Resolv
   }
   const embed = episode.linkEmbed || ''
   if (embed.includes('/xem-phim/')) {
+    const mpRef = `${getSourceBase('motphim')}/`
     try {
-      const html = await fetchText(embed, 'https://motphime.com/')
+      const html = await fetchText(embed, mpRef)
       const m3u8s = Array.from(html.matchAll(/data-link="(https?:\/\/[^"]+\.m3u8[^"]*)"/g)).map((m) => m[1])
       const m3u8 = m3u8s.find((u) => !u.includes('streamvsmov')) || m3u8s[0] || null
       const subUrl = html.match(/data-subtitle="(https?:\/\/[^"]+)"/)?.[1]
       const subtitles: SubtitleTrack[] = subUrl ? [{ name: 'Tiếng Việt', url: subUrl, code: 'vi' }] : []
-      return { m3u8Url: m3u8, embedUrl: embed, referer: 'https://motphime.com/', subtitles }
+      return { m3u8Url: m3u8, embedUrl: embed, referer: mpRef, subtitles }
     } catch {
-      return { m3u8Url: null, embedUrl: embed, referer: 'https://motphime.com/', subtitles: [] }
+      return { m3u8Url: null, embedUrl: embed, referer: mpRef, subtitles: [] }
     }
   }
   // VSMOV streamvsmov /video/<uuid> -> direct /stream/<uuid>/master.m3u8 + subtitles

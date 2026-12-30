@@ -16,8 +16,8 @@ export const DEFAULT_SOURCES: ApiSourceConfig[] = [
   { id: 'vsmov', name: 'VSMOV (Chính)', url: 'https://vsmov.com/', type: 'vsmov', enabled: true },
   { id: 'phimapi', name: 'CineStream (KKPhim)', url: 'https://phimapi.com/', type: 'phimapi', enabled: true },
   { id: 'nguonc', name: 'NguonC', url: 'https://phim.nguonc.com/', type: 'nguonc', enabled: true },
-  { id: 'motphim', name: 'MotPhim', url: 'https://motphime.com/', type: 'motphim', enabled: true },
-  { id: 'cobephim', name: 'Cobephim', url: 'https://cobephim.help/', type: 'cobephim', enabled: true },
+  { id: 'motphim', name: 'MotPhim', url: 'https://motphimo.com/', type: 'motphim', enabled: true },
+  { id: 'cobephim', name: 'Cobephim', url: 'https://cobephim.skin/', type: 'cobephim', enabled: true },
   { id: 'mephim', name: 'MePhim', url: 'https://mephim.cc/', type: 'mephim', enabled: true },
 ]
 
@@ -26,7 +26,13 @@ export function loadSources(): ApiSourceConfig[] {
     const raw = localStorage.getItem(KEY_SOURCES)
     if (!raw) return DEFAULT_SOURCES
     const parsed = JSON.parse(raw) as ApiSourceConfig[]
-    return parsed.length > 0 ? parsed : DEFAULT_SOURCES
+    if (!parsed.length) return DEFAULT_SOURCES
+    // Auto-migrate known redirected legacy domains
+    return parsed.map((s) => {
+      if (s.url.includes('cobephim.help')) return { ...s, url: 'https://cobephim.skin/' }
+      if (s.url.includes('motphime.com')) return { ...s, url: 'https://motphimo.com/' }
+      return s
+    })
   } catch {
     return DEFAULT_SOURCES
   }

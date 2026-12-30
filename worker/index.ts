@@ -141,6 +141,78 @@ export default {
       })
     }
 
+    // Real Domain Redirect & Health Detector for N1-N6 + custom sources
+    if (url.pathname === '/api/detect-domain') {
+      const target = url.searchParams.get('url') || ''
+      const type = url.searchParams.get('type') || 'vsmov'
+      if (!target.startsWith('http://') && !target.startsWith('https://')) {
+        return new Response(JSON.stringify({ ok: false, error: 'Invalid url' }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+        })
+      }
+      const base = target.replace(/\/+$/, '')
+      const probeUrl =
+        type === 'phimapi' || type === 'kkphim'
+          ? `${base}/danh-sach/phim-moi-cap-nhat?page=1`
+          : type === 'vsmov'
+            ? `${base}/api/danh-sach/phim-moi-cap-nhat?page=1`
+            : type === 'nguonc'
+              ? `${base}/api/films/phim-moi-cap-nhat?page=1`
+              : `${base}/`
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 7000)
+      try {
+        const res = await fetch(probeUrl, {
+          signal: controller.signal,
+          redirect: 'follow',
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          },
+        })
+        const finalOrigin = new URL(res.url).origin + '/'
+        const origOrigin = new URL(target).origin + '/'
+        const redirected = finalOrigin.toLowerCase() !== origOrigin.toLowerCase()
+        const text = await res.text()
+        const hasValidContent =
+          res.ok &&
+          text.length > 200 &&
+          (type === 'phimapi' || type === 'kkphim' || type === 'vsmov' || type === 'nguonc'
+            ? text.includes('"items"') || text.includes('"slug"')
+            : text.includes('/phim/') || text.includes('og:title') || text.includes('movie'))
+        return new Response(
+          JSON.stringify({
+            ok: hasValidContent,
+            status: res.status,
+            originalUrl: origOrigin,
+            finalUrl: finalOrigin,
+            redirected,
+          }),
+          {
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Access-Control-Allow-Origin': '*',
+              'Cache-Control': 'no-store',
+            },
+          }
+        )
+      } catch (e) {
+        return new Response(
+          JSON.stringify({ ok: false, originalUrl: target, finalUrl: target, redirected: false, error: String(e) }),
+          {
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Access-Control-Allow-Origin': '*',
+              'Cache-Control': 'no-store',
+            },
+          }
+        )
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+
     if (url.pathname === '/api/proxy') {
       if (request.method === 'OPTIONS') {
         return new Response(null, {
@@ -169,11 +241,12 @@ export default {
         if (referer) headers.set('Referer', referer)
         const isStream = target.includes('.m3u8') || target.includes('.ts')
         const isImage = /\.(?:webp|jpe?g|png|gif|avif|ico)(?:\?|$)/i.test(target)
-        const cacheTtl = isImage ? 86400 : 180
+        const noCache = url.searchParams.get('nocache') === '1'
+        const cacheTtl = noCache ? 0 : isImage ? 86400 : 120
         const upstream = await fetch(target, {
           headers,
           redirect: 'follow',
-          cf: isStream ? undefined : { cacheTtl, cacheEverything: true },
+          cf: isStream || noCache ? undefined : { cacheTtl, cacheEverything: true },
         } as RequestInit)
         const outHeaders = new Headers(upstream.headers)
         outHeaders.set('Access-Control-Allow-Origin', '*')

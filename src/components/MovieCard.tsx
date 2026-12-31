@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Play } from 'lucide-react'
 import type { MovieItem } from '../types/movie'
-import { isUpcomingOrTrailer } from '../utils/movieUtils'
 
 interface Props {
   movie: MovieItem
@@ -31,14 +30,14 @@ export function MovieCard({ movie, onClick, compact, priority = false }: Props) 
   }, [movie.slug, movie.posterUrl, movie.thumbUrl])
 
   const rawEp = (movie.episodeCurrent || '').trim()
-  const upcoming = isUpcomingOrTrailer(movie)
+  const isSapChieu = /sắp chiếu|sap chieu/i.test(rawEp)
+  const isTrailerText = /^trailer$/i.test(rawEp)
   const isMisleadingSingleEp =
-    !upcoming &&
     /^tập\s*[12]$/i.test(rawEp) &&
     /harry potter|avengers|hòn đá phù thủy|hồi kết|vô cực|spider-man|người nhện/i.test(`${movie.name} ${movie.originName || ''}`)
-  const badgeText = upcoming
-    ? 'Sắp chiếu / Trailer'
-    : isMisleadingSingleEp || /^full$/i.test(rawEp)
+  const badgeText = isSapChieu
+    ? 'Sắp chiếu'
+    : isTrailerText || isMisleadingSingleEp || /^full$/i.test(rawEp)
       ? movie.quality || 'HD'
       : rawEp || movie.quality
 
@@ -96,7 +95,7 @@ export function MovieCard({ movie, onClick, compact, priority = false }: Props) 
         {badgeText && (
           <span
             className={`absolute left-2 top-2 z-[4] rounded-md px-1.5 py-0.5 text-[10px] font-bold ring-1 ring-white/10 backdrop-blur-md ${
-              upcoming
+              isSapChieu
                 ? 'bg-amber-500/95 text-[#0A0A14] shadow-md'
                 : 'bg-black/75 text-[#F5C451]'
             }`}

@@ -534,7 +534,6 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onPla
               : vsmovServers
 
   const currentEps = servers[selectedServer]?.serverData || []
-  const upcoming = isUpcomingOrTrailer(d)
 
   if (loading) {
     return (
@@ -592,11 +591,6 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onPla
             }}
             className="aspect-[2/3] w-full rounded-2xl object-cover shadow-2xl ring-1 ring-white/15"
           />
-          {upcoming && (
-            <span className="absolute left-3 top-3 rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-extrabold text-[#0A0A14] shadow-lg">
-              Sắp chiếu / Trailer
-            </span>
-          )}
         </div>
 
         <div className="flex-1 space-y-4">
@@ -611,11 +605,6 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onPla
           </div>
 
           <div className="flex flex-wrap gap-2 text-xs">
-            {upcoming && (
-              <span className="rounded-lg bg-amber-500/20 px-2.5 py-1 font-bold text-amber-300 ring-1 ring-amber-400/40">
-                Sắp chiếu / Trailer
-              </span>
-            )}
             {d.year && d.year >= 1900 && d.year <= new Date().getFullYear() + 1 && (
               <span className="rounded-lg bg-white/10 px-2.5 py-1">{d.year}</span>
             )}
@@ -650,9 +639,7 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onPla
               <Play size={18} fill="currentColor" />
               {saved && currentEps.some((e) => e.slug === saved.episodeSlug)
                 ? `Tiếp tục ${/^tập\s+/i.test(saved.episodeName || '') ? saved.episodeName : `Tập ${saved.episodeName}`}`
-                : upcoming
-                  ? 'Xem Trailer / Bản xem trước'
-                  : `Xem Ngay (${SOURCE_CODE_MAP[activeSource]})`}
+                : `Xem Ngay (${SOURCE_CODE_MAP[activeSource]})`}
             </button>
             <button
               onClick={() => setFav(toggleFavorite({ ...movie, source: activeSource }))}

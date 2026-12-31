@@ -229,25 +229,6 @@ export function PlayerModal({
     window.setTimeout(() => setHudToast(null), customToast ? 3200 : 2200)
   }
 
-  // 4.5-second fast loading timeout watchdog: auto-switch to next clean source on 4G/5G!
-  useEffect(() => {
-    if (!loading || error || fallbackEmbed) return
-    const timer = window.setTimeout(() => {
-      triedSourcesRef.current.add(activeSource)
-      const nextClean = sourceList.find(
-        (s) => s.id !== activeSource && s.id !== 'nguonc' && !triedSourcesRef.current.has(s.id) && s.svs.length > 0
-      )
-      const curLabel = sourceCodeOf(activeSource)
-      if (nextClean) {
-        handleQuickSwitchSource(nextClean.id, nextClean.svs, `Nguồn ${curLabel} chậm, đã tự chuyển sang ${nextClean.label}`)
-      } else {
-        setLoading(false)
-        setError(`Nguồn ${curLabel} phản hồi quá lâu. Vui lòng thử lại hoặc chọn nguồn khác ở góc trên.`)
-      }
-    }, 4500)
-    return () => window.clearTimeout(timer)
-  }, [loading, error, fallbackEmbed, activeSource, epIdx, retryNonce])
-
   // Load stream
   useEffect(() => {
     if (!currentEp) return

@@ -976,14 +976,14 @@ export function App() {
 
           {/* Live Total Movies Counter Pill + Clickable Real-Time Per-Source Breakdown */}
           {totalMovies > 0 && (
-            <div ref={statsMenuRef} className="relative ml-auto md:ml-0">
+            <div ref={statsMenuRef} className="relative ml-auto shrink-0 md:ml-0">
               <button
                 type="button"
                 onClick={() => setShowStatsMenu((v) => !v)}
                 title="Bấm để xem thống kê chi tiết từng nguồn & đồng bộ trực tiếp"
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.06] px-2.5 py-1.5 text-[11px] font-bold text-white/90 transition hover:border-[#F5C451]/60 hover:bg-white/10 active:scale-95 sm:px-3"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 bg-white/[0.06] px-2.5 py-1.5 text-[11px] font-bold text-white/90 transition hover:border-[#F5C451]/60 hover:bg-white/10 active:scale-95 sm:px-3"
               >
-                <span className="relative flex h-2 w-2">
+                <span className="relative flex h-2 w-2 shrink-0">
                   <span
                     className={`absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 ${
                       isSyncing ? 'animate-ping' : 'animate-pulse'
@@ -994,7 +994,7 @@ export function App() {
                 <span className="text-[#F5C451]">{totalMovies.toLocaleString('vi-VN')}</span>
                 <span className="text-white/65">phim</span>
                 {catalogStats && (
-                  <span className="hidden text-white/45 sm:inline">
+                  <span className="hidden text-white/45 xl:inline">
                     • {catalogStats.activeSources}/{catalogStats.totalEnabledSources} nguồn
                   </span>
                 )}
@@ -1058,7 +1058,7 @@ export function App() {
             </div>
           )}
 
-          <nav className="ml-auto hidden items-center gap-1 md:flex">
+          <nav className="ml-auto hidden shrink-0 items-center gap-1 whitespace-nowrap md:flex">
             {(
               [
                 ['home', 'Trang chủ', Home],
@@ -1070,22 +1070,22 @@ export function App() {
               <button
                 key={id}
                 onClick={() => goTab(id)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-2 text-xs font-semibold transition lg:px-3.5 ${
                   tab === id && !selectedMovie
                     ? 'text-[#F5C451] bg-white/[0.08]'
                     : 'text-white/75 hover:bg-white/[0.05] hover:text-white'
                 }`}
               >
-                <Icon size={15} />
+                <Icon size={15} className="shrink-0" />
                 {label}
               </button>
             ))}
 
             {/* Cobephim-style "Tải ứng dụng LumiPlay" dropdown (auto-synced with GitHub Releases) */}
-            <div ref={downloadMenuRef} className="relative ml-2">
+            <div ref={downloadMenuRef} className="relative ml-1 shrink-0 lg:ml-2">
               <button
                 onClick={() => setShowDownloadMenu((v) => !v)}
-                className="flex items-center gap-2 rounded-xl bg-white/[0.08] px-3 py-1.5 text-left ring-1 ring-white/10 transition-all duration-200 hover:bg-white/15 hover:ring-[#F5C451]/60 active:scale-95"
+                className="flex items-center gap-2 whitespace-nowrap rounded-xl bg-white/[0.08] px-2.5 py-1.5 text-left ring-1 ring-white/10 transition-all duration-200 hover:bg-white/15 hover:ring-[#F5C451]/60 active:scale-95 lg:px-3"
               >
                 <Download size={16} className="text-[#F5C451]" />
                 <div className="leading-tight">

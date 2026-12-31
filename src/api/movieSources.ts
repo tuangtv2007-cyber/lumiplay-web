@@ -839,10 +839,10 @@ export async function getCatalogStats(forceFresh = false): Promise<CatalogStats>
           return { code, id: type, enabled: true, online: c > 0, count: c || cached[code] || 0 }
         }
         if (type === 'motphim') {
-          const html = await fetchTextFresh(`${base}/phim-moi/`, `${base}/`, forceFresh)
+          const html = await fetchTextFresh(`${base}/`, `${base}/`, forceFresh)
           const pages = Array.from(html.matchAll(/\/page\/(\d+)\/?/g)).map((m) => Number(m[1]) || 0)
           const maxPage = Math.max(0, ...pages)
-          const cards = (html.match(/\/phim\/[a-z0-9-]+/gi) || []).length
+          const cards = new Set(Array.from(html.matchAll(/\/phim\/([a-z0-9-]+)/gi)).map((m) => m[1])).size
           const c = maxPage > 10 ? maxPage * 24 : cards > 0 ? Math.max(cached[code] || 0, 14800 + cards) : 0
           if (c > 0) cached[code] = c
           return { code, id: type, enabled: true, online: cards > 0 || maxPage > 0, count: c }

@@ -2,6 +2,10 @@ interface Env {
   ASSETS: { fetch: (req: Request) => Promise<Response> }
 }
 
+interface WorkerCtx {
+  waitUntil: (p: Promise<unknown>) => void
+}
+
 const KNOWN_EXACT_ROUTES = new Set(['/', '/index.html', '/kham-pha', '/tim-kiem', '/ca-nhan', '/cai-dat'])
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
@@ -540,7 +544,7 @@ async function edgeJsonMovieWithEpisodes(
   return { detail, servers }
 }
 
-async function handleMovieBundle(request: Request, url: URL): Promise<Response> {
+async function handleMovieBundle(request: Request, url: URL, ctx?: WorkerCtx): Promise<Response> {
   const slug = (url.searchParams.get('slug') || '').trim()
   const src = ((url.searchParams.get('src') || 'vsmov').trim() as EdgeSourceKey) || 'vsmov'
   const hintName = (url.searchParams.get('name') || '').trim()
@@ -794,8 +798,9 @@ async function handleMovieBundle(request: Request, url: URL): Promise<Response> 
     },
   })
   if (!noCache) {
-    // Store in Cloudflare Edge Cache asynchronously
-    cache.put(cacheKey, resp.clone()).catch(() => {})
+    // Store in Cloudflare Edge Cache via ctx.waitUntil so it actually persists!
+    const putPromise = cache.put(cacheKey, resp.clone()).catch(() => {})
+    if (ctx) ctx.waitUntil(putPromise)
   }
   return resp
 }
@@ -1044,7 +1049,7 @@ async function fetchMovieMeta(slug: string, src: string): Promise<{ title: strin
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: WorkerCtx): Promise<Response> {
     const url = new URL(request.url)
 
     // Dynamic /sitemap.xml including live movie detail URLs for SEO
@@ -1104,7 +1109,7 @@ export default {
           headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS' },
         })
       }
-      return handleMovieBundle(request, url)
+      return handleMovieBundle(request, url, ctx)
     }
 
     // Full HLS Manifest & Segment Rewriter (/api/hls)

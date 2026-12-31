@@ -3,6 +3,57 @@ interface Env {
 }
 
 const KNOWN_EXACT_ROUTES = new Set(['/', '/index.html', '/kham-pha', '/tim-kiem', '/ca-nhan', '/cai-dat'])
+const UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
+
+const ROPHIM_BASE = 'https://rophimz.org.vc'
+const ROPHIM_API = `${ROPHIM_BASE}/api/baseapi/api/v1`
+const ROPHIM_XOR_KEY = 'mySecretKey2024'
+const COBEPHIM_BASE = 'https://cobephim.skin'
+const COBEPHIM_API = 'https://egluy2hhb21vaw5ndw9pbmhl.darkbytes.xyz/api/v1'
+const COBEPHIM_EMBED_ORIGIN = 'https://egluy2hhb21vaw5ndw9pbmhl.darkbytes.xyz'
+
+type EdgeSourceKey = 'vsmov' | 'phimapi' | 'nguonc' | 'motphim' | 'cobephim' | 'mephim' | 'rophim'
+
+interface EdgeEpisodeItem {
+  name: string
+  slug: string
+  linkEmbed: string
+  linkM3u8: string
+}
+
+interface EdgeEpisodeServer {
+  serverName: string
+  serverData: EdgeEpisodeItem[]
+}
+
+interface EdgeMovieDetail {
+  name: string
+  originName?: string
+  slug: string
+  content: string
+  posterUrl: string
+  thumbUrl: string
+  year?: number
+  quality?: string
+  lang?: string
+  time?: string
+  episodeCurrent?: string
+  categories: string[]
+  countries?: string[]
+  actors?: string[]
+  directors?: string[]
+  imdbRating?: string
+  source: EdgeSourceKey
+}
+
+interface EdgeMovieIdentity {
+  name?: string
+  originName?: string
+  slug?: string
+  year?: number
+  isSeries?: boolean
+}
 
 function isKnownSpaRoute(pathname: string): boolean {
   const clean = pathname.replace(/\/+$/, '') || '/'
@@ -18,6 +69,938 @@ function escapeHtmlAttr(s: string): string {
     .replace(/"/g, '&quot;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
+}
+
+function decodeHtml(text: string): string {
+  return text
+    .replace(/&#8211;/g, '–')
+    .replace(/&#8212;/g, '—')
+    .replace(/&#8217;/g, "'")
+    .replace(/&#038;|&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;/g, "'")
+    .trim()
+}
+
+function fixImg(raw: unknown, prefix = ''): string {
+  if (typeof raw !== 'string' || !raw.trim()) return ''
+  const s = raw.trim()
+  const driveMatch = s.match(/drive\.google\.com\/file\/d\/([^/?#]+)/i)
+  if (driveMatch) return `https://lh3.googleusercontent.com/d/${driveMatch[1]}=w500`
+  if (s.startsWith('http://') || s.startsWith('https://')) return s
+  if (s.startsWith('//')) return `https:${s}`
+  if (prefix) return `${prefix.replace(/\/+$/, '')}/${s.replace(/^\/+/, '')}`
+  return s
+}
+
+function parsePeopleList(raw: unknown): string[] {
+  const arr = Array.isArray(raw)
+    ? raw.map((x) => String(x || '').trim())
+    : typeof raw === 'string'
+      ? raw.split(',').map((x) => x.trim())
+      : []
+  return arr.filter((n) => n.length >= 2 && !/^(đang cập nhật|n\/a|unknown|\.+|-+)$/i.test(n))
+}
+
+function xorDecryptHex(hex: string, key: string): string {
+  let out = ''
+  for (let i = 0; i + 1 < hex.length; i += 2) {
+    const byte = parseInt(hex.slice(i, i + 2), 16)
+    const k = key.charCodeAt((i / 2) % key.length)
+    out += String.fromCharCode(byte ^ k)
+  }
+  return out
+}
+
+function normalizeVi(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function normalizeCompactKey(s: string): string {
+  return normalizeVi(s).replace(/\s+/g, '')
+}
+
+function extractExplicitPart(raw: string): string {
+  const norm = normalizeVi(raw)
+  const m =
+    norm.match(/\b(?:phan|mua|season|part|ss)\s*(\d{1,2})\b/) ||
+    norm.match(/\b(ii|iii|iv|v|vi|vii|viii)\b/)
+  if (m) {
+    const mapRoman: Record<string, string> = { ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8' }
+    return mapRoman[m[1]] || String(Number(m[1]))
+  }
+  return ''
+}
+
+function cleanIdentityTitle(raw: string): string {
+  if (!raw) return ''
+  return normalizeVi(
+    raw
+      .replace(/^(?:xem\s+phim|phim)\s+/i, '')
+      .replace(/\(\s*(?:19|20)\d{2}\s*\)/g, ' ')
+      .replace(/\[[^\]]*\]/g, ' ')
+      .replace(
+        /\b(?:full|hd|fhd|4k|cam|hdcam|sd|vietsub|thuyet minh|long tieng|phu de|tap\s*\d+|hoan tat|completed|ban dep|trailer|sap chieu)\b/gi,
+        ' '
+      )
+  ).replace(/\s+/g, '')
+}
+
+function extractTitleAliases(raw?: string): string[] {
+  if (!raw) return []
+  const out = new Set<string>()
+  const add = (s: string) => {
+    const c = cleanIdentityTitle(s)
+    if (c.length >= 3) out.add(c)
+  }
+  add(raw)
+  const parenMatch = raw.match(/^([^(]+)\(([^)]+)\)/)
+  if (parenMatch) {
+    add(parenMatch[1])
+    add(parenMatch[2])
+  }
+  raw.split(/\s+[-–—|]\s+/).forEach((part) => {
+    if (part.trim().length >= 4) add(part)
+  })
+  return Array.from(out)
+}
+
+function isStrictSameMovie(target: EdgeMovieIdentity, candidate: EdgeMovieIdentity): boolean {
+  const curYear = new Date().getFullYear()
+  const tYear = target.year && target.year >= 1900 && target.year <= curYear + 2 ? target.year : 0
+  const cYear = candidate.year && candidate.year >= 1900 && candidate.year <= curYear + 2 ? candidate.year : 0
+  if (tYear > 0 && cYear > 0 && Math.abs(tYear - cYear) > 1) return false
+
+  if (
+    target.isSeries !== undefined &&
+    candidate.isSeries !== undefined &&
+    target.isSeries !== candidate.isSeries
+  ) {
+    return false
+  }
+
+  const tPart = extractExplicitPart(`${target.name || ''} ${target.originName || ''}`)
+  const cPart = extractExplicitPart(`${candidate.name || ''} ${candidate.originName || ''}`)
+  if (tPart && cPart && tPart !== cPart) return false
+  if ((tPart && Number(tPart) >= 2 && !cPart) || (cPart && Number(cPart) >= 2 && !tPart)) {
+    const fullT = cleanIdentityTitle(target.name || '')
+    const fullC = cleanIdentityTitle(candidate.name || '')
+    if (!fullT || fullT !== fullC) return false
+  }
+
+  const tAliases = new Set([...extractTitleAliases(target.name), ...extractTitleAliases(target.originName)])
+  const cAliases = new Set([...extractTitleAliases(candidate.name), ...extractTitleAliases(candidate.originName)])
+  for (const ta of tAliases) {
+    if (cAliases.has(ta)) return true
+  }
+
+  const tSlug = normalizeCompactKey((target.slug || '').replace(/-(?:19|20)\d{2}$/, ''))
+  const cSlug = normalizeCompactKey((candidate.slug || '').replace(/-(?:19|20)\d{2}$/, ''))
+  if (tSlug && cSlug && tSlug.length >= 5 && tSlug === cSlug) {
+    if (tAliases.size > 0 && cAliases.size > 0) {
+      const anyOverlap = Array.from(tAliases).some((ta) =>
+        Array.from(cAliases).some((ca) => ta.includes(ca) || ca.includes(ta))
+      )
+      if (!anyOverlap) return false
+    }
+    return true
+  }
+  return false
+}
+
+function detectIsSeries(detail: EdgeMovieDetail | null | undefined, servers: EdgeEpisodeServer[]): boolean | undefined {
+  const maxEps = servers.reduce((mx, sv) => Math.max(mx, sv.serverData?.length || 0), 0)
+  if (maxEps >= 3) return true
+  const epCur = (detail?.episodeCurrent || '').trim()
+  if (/tập\s*[3-9]|tập\s*\d{2,}|\/\s*[3-9]|\/\s*\d{2,}/i.test(epCur)) return true
+  if (maxEps === 1) {
+    const firstName = servers[0]?.serverData?.[0]?.name || ''
+    if (/^full$/i.test(firstName) || /^full$/i.test(epCur)) return false
+  }
+  return undefined
+}
+
+async function fetchEdgeJson<T>(url: string, referer = '', timeoutMs = 3500): Promise<T | null> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const headers: Record<string, string> = { 'User-Agent': UA, Accept: 'application/json, */*' }
+    if (referer) headers.Referer = referer
+    const res = await fetch(url, {
+      signal: controller.signal,
+      redirect: 'follow',
+      headers,
+      cf: { cacheTtl: 300, cacheEverything: true },
+    } as RequestInit)
+    if (!res.ok) return null
+    return (await res.json()) as T
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function fetchEdgeText(url: string, referer = '', timeoutMs = 3500): Promise<string | null> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const headers: Record<string, string> = { 'User-Agent': UA, Accept: '*/*' }
+    if (referer) headers.Referer = referer
+    const res = await fetch(url, {
+      signal: controller.signal,
+      redirect: 'follow',
+      headers,
+      cf: { cacheTtl: 300, cacheEverything: true },
+    } as RequestInit)
+    if (!res.ok) return null
+    return await res.text()
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+// ── Edge Source Fetchers for /api/movie-bundle ────────────────────────────
+async function edgeVsmovDetail(slug: string): Promise<{ detail: EdgeMovieDetail | null; servers: EdgeEpisodeServer[] }> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const data = await fetchEdgeJson<any>(`https://vsmov.com/api/phim/${encodeURIComponent(slug)}`)
+  const m = data?.movie
+  if (!m) return { detail: null, servers: [] }
+  const detail: EdgeMovieDetail = {
+    name: String(m.name || slug),
+    originName: String(m.origin_name || ''),
+    slug: String(m.slug || slug),
+    content: String(m.content || '').replace(/<[^>]+>/g, ''),
+    posterUrl: fixImg(m.poster_url || m.thumb_url, 'https://vsmov.com'),
+    thumbUrl: fixImg(m.thumb_url || m.poster_url, 'https://vsmov.com'),
+    year: Number(m.year) || undefined,
+    quality: typeof m.quality === 'string' ? m.quality : 'HD',
+    lang: typeof m.lang === 'string' ? m.lang : 'Vietsub',
+    time: typeof m.time === 'string' ? m.time : '',
+    episodeCurrent: typeof m.episode_current === 'string' ? m.episode_current : '',
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    categories: Array.isArray(m.category) ? m.category.map((c: any) => String(c.name || '')).filter(Boolean) : [],
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    countries: Array.isArray(m.country) ? m.country.map((c: any) => String(c.name || '')).filter(Boolean) : [],
+    actors: parsePeopleList(m.actor),
+    directors: parsePeopleList(m.director),
+    imdbRating:
+      m.tmdb?.vote_average && Number(m.tmdb.vote_average) > 0
+        ? Number(m.tmdb.vote_average).toFixed(1)
+        : m.imdb?.vote_average && Number(m.imdb.vote_average) > 0
+          ? Number(m.imdb.vote_average).toFixed(1)
+          : undefined,
+    source: 'vsmov',
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const servers: EdgeEpisodeServer[] = (data?.episodes || []).map((sv: any) => ({
+    serverName: String(sv.server_name || 'VSMOV'),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    serverData: (sv.server_data || []).map((ep: any): EdgeEpisodeItem => ({
+      name: String(ep.name || 'Full'),
+      slug: String(ep.slug || 'full'),
+      linkEmbed: String(ep.link_embed || ''),
+      linkM3u8: String(ep.link_m3u8 || ''),
+    })),
+  }))
+  return { detail, servers }
+}
+
+async function edgePhimApiDetail(slug: string): Promise<{ detail: EdgeMovieDetail | null; servers: EdgeEpisodeServer[] }> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const data = await fetchEdgeJson<any>(`https://phimapi.com/phim/${encodeURIComponent(slug)}`)
+  const m = data?.movie
+  if (!m) return { detail: null, servers: [] }
+  const detail: EdgeMovieDetail = {
+    name: String(m.name || slug),
+    originName: String(m.origin_name || ''),
+    slug: String(m.slug || slug),
+    content: String(m.content || '').replace(/<[^>]+>/g, ''),
+    posterUrl: fixImg(m.poster_url || m.thumb_url, 'https://phimimg.com'),
+    thumbUrl: fixImg(m.thumb_url || m.poster_url, 'https://phimimg.com'),
+    year: Number(m.year) || undefined,
+    quality: String(m.quality || 'HD'),
+    lang: String(m.lang || 'Vietsub'),
+    time: String(m.time || ''),
+    episodeCurrent: String(m.episode_current || ''),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    categories: Array.isArray(m.category) ? m.category.map((c: any) => String(c.name || '')).filter(Boolean) : [],
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    countries: Array.isArray(m.country) ? m.country.map((c: any) => String(c.name || '')).filter(Boolean) : [],
+    actors: parsePeopleList(m.actor),
+    directors: parsePeopleList(m.director),
+    imdbRating:
+      m.tmdb?.vote_average && Number(m.tmdb.vote_average) > 0
+        ? Number(m.tmdb.vote_average).toFixed(1)
+        : m.imdb?.vote_average && Number(m.imdb.vote_average) > 0
+          ? Number(m.imdb.vote_average).toFixed(1)
+          : undefined,
+    source: 'phimapi',
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const servers: EdgeEpisodeServer[] = (data?.episodes || []).map((sv: any) => ({
+    serverName: String(sv.server_name || 'CineStream'),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    serverData: (sv.server_data || []).map((ep: any): EdgeEpisodeItem => ({
+      name: String(ep.name || 'Full'),
+      slug: String(ep.slug || 'full'),
+      linkEmbed: String(ep.link_embed || ''),
+      linkM3u8: String(ep.link_m3u8 || ''),
+    })),
+  }))
+  return { detail, servers }
+}
+
+async function edgeNguoncDetail(slug: string): Promise<{ detail: EdgeMovieDetail | null; servers: EdgeEpisodeServer[] }> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const data = await fetchEdgeJson<any>(`https://phim.nguonc.com/api/film/${encodeURIComponent(slug)}`)
+  const m = data?.movie
+  if (!m) return { detail: null, servers: [] }
+  const detail: EdgeMovieDetail = {
+    name: String(m.name || slug),
+    originName: String(m.original_name || ''),
+    slug: String(m.slug || slug),
+    content: String(m.description || '').replace(/<[^>]+>/g, ''),
+    posterUrl: fixImg(m.poster_url || m.thumb_url),
+    thumbUrl: fixImg(m.thumb_url || m.poster_url),
+    quality: String(m.quality || 'HD'),
+    lang: String(m.language || 'Vietsub'),
+    time: String(m.time || ''),
+    episodeCurrent: String(m.current_episode || ''),
+    categories: [],
+    actors: parsePeopleList(m.casts),
+    directors: parsePeopleList(m.director),
+    source: 'nguonc',
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const servers: EdgeEpisodeServer[] = (m.episodes || []).map((sv: any) => ({
+    serverName: String(sv.server_name || 'NguonC'),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    serverData: (sv.items || []).map((ep: any): EdgeEpisodeItem => ({
+      name: String(ep.name || 'Full'),
+      slug: String(ep.slug || 'full'),
+      linkEmbed: String(ep.embed || ''),
+      linkM3u8: String(ep.m3u8 || ''),
+    })),
+  }))
+  return { detail, servers }
+}
+
+async function edgeMotphimDetail(slug: string): Promise<{ detail: EdgeMovieDetail | null; servers: EdgeEpisodeServer[] }> {
+  const base = 'https://motphimo.com'
+  const html = await fetchEdgeText(`${base}/phim/${slug}/`, `${base}/`, 3200)
+  if (!html) return { detail: null, servers: [] }
+  const title = decodeHtml(html.match(/<meta property="og:title" content="([^"]+)"/)?.[1] || slug)
+    .split(' - Motphim')[0]
+    .split(' | ')[0]
+  const desc = decodeHtml(html.match(/<meta property="og:description" content="([^"]+)"/)?.[1] || '')
+  const poster = fixImg(html.match(/<meta property="og:image" content="([^"]+)"/)?.[1] || '', base)
+  const serverMap = new Map<string, EdgeEpisodeItem[]>()
+  const seen = new Set<string>()
+  const extractEps = (src: string) => {
+    const rx = new RegExp(`href="(https?://[^"]*/xem-phim/${slug}/([^"/]+)/?)"[^>]*>([\\s\\S]{1,120}?)</a>`, 'gi')
+    let m: RegExpExecArray | null
+    while ((m = rx.exec(src)) !== null) {
+      const watchUrl = m[1].trim()
+      const epSlug = m[2].trim()
+      const label = decodeHtml(m[3].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+      if (!watchUrl || seen.has(watchUrl) || /^xem\s+(phim|ngay)$/i.test(label)) continue
+      seen.add(watchUrl)
+      const svIdx = epSlug.match(/-sv-(\d+)$/)?.[1] || '0'
+      const svName = svIdx === '0' ? 'MotPhim Vietsub' : svIdx === '1' ? 'MotPhim Thuyết Minh' : `MotPhim #${Number(svIdx) + 1}`
+      const list = serverMap.get(svName) || []
+      list.push({ name: label || epSlug, slug: epSlug, linkEmbed: watchUrl, linkM3u8: '' })
+      serverMap.set(svName, list)
+    }
+  }
+  extractEps(html)
+  const firstWatch = html.match(new RegExp(`href="(https?://[^"]*/xem-phim/${slug}/[^"]+)"`))?.[1]
+  const total = Array.from(serverMap.values()).reduce((s, a) => s + a.length, 0)
+  if (firstWatch && total <= 1) {
+    const watchHtml = await fetchEdgeText(firstWatch, `${base}/phim/${slug}/`, 2800)
+    if (watchHtml) extractEps(watchHtml)
+  }
+  const servers: EdgeEpisodeServer[] = Array.from(serverMap.entries()).map(([serverName, serverData]) => ({
+    serverName,
+    serverData,
+  }))
+  return {
+    detail: { name: title, slug, content: desc, posterUrl: poster, thumbUrl: poster, quality: 'HD', lang: 'Vietsub', categories: [], source: 'motphim' },
+    servers,
+  }
+}
+
+async function edgeMephimDetail(slug: string): Promise<{ detail: EdgeMovieDetail | null; servers: EdgeEpisodeServer[] }> {
+  const html = await fetchEdgeText(`https://mephim.cc/phim/${slug}`, 'https://mephim.cc/', 2800)
+  if (!html) return { detail: null, servers: [] }
+  const m3u8 = html.match(/https?:\/\/[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*/)?.[0] || ''
+  const servers: EdgeEpisodeServer[] = m3u8
+    ? [{ serverName: 'MePhim #1', serverData: [{ name: 'Full', slug: 'full', linkEmbed: '', linkM3u8: m3u8 }] }]
+    : []
+  return {
+    detail: {
+      name: slug,
+      slug,
+      content: '',
+      posterUrl: `https://cdn.phimsrv.com/${slug}/poster_300.webp`,
+      thumbUrl: `https://cdn.phimsrv.com/${slug}/thumb_original.webp`,
+      quality: 'HD',
+      lang: 'Vietsub',
+      categories: [],
+      source: 'mephim',
+    },
+    servers,
+  }
+}
+
+// Pure JSON N5 (Cobephim) & N7 (RoPhim) — search + episodes/by-idMovie/<id>
+async function edgeJsonMovieWithEpisodes(
+  src: 'cobephim' | 'rophim',
+  terms: string[],
+  target: EdgeMovieIdentity
+): Promise<{ detail: EdgeMovieDetail | null; servers: EdgeEpisodeServer[] }> {
+  const apiBase = src === 'rophim' ? ROPHIM_API : COBEPHIM_API
+  const referer = src === 'rophim' ? `${ROPHIM_BASE}/` : `${COBEPHIM_BASE}/`
+  const embedOrigin = src === 'rophim' ? 'https://api.clubc.org' : COBEPHIM_EMBED_ORIGIN
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const searches = await Promise.all(
+    terms.slice(0, 2).map((t) => fetchEdgeJson<any>(`${apiBase}/movies/search?keyword=${encodeURIComponent(t)}`, referer, 3500))
+  )
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const allItems: any[] = []
+  for (const s of searches) {
+    if (Array.isArray(s?.result)) allItems.push(...s.result)
+  }
+  if (!allItems.length) return { detail: null, servers: [] }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const matched = allItems.find((it: any) =>
+    isStrictSameMovie(target, {
+      name: String(it.name || ''),
+      originName: String(it.origin_name || ''),
+      slug: String(it.slug || ''),
+      year: Number(it.publish_year) || undefined,
+    })
+  )
+  if (!matched?.id) return { detail: null, servers: [] }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const epRes = await fetchEdgeJson<any>(`${apiBase}/episodes/by-idMovie/${matched.id}`, referer, 3500)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rawEps: any[] = Array.isArray(epRes?.result) ? epRes.result : Array.isArray(epRes) ? epRes : []
+  if (!rawEps.length) return { detail: null, servers: [] }
+
+  const serverMap = new Map<string, EdgeEpisodeItem[]>()
+  for (const ep of rawEps) {
+    if (!ep?.id) continue
+    const svName = String(ep.server || (src === 'rophim' ? 'RoPhim Vietsub' : 'Cobephim Vietsub')).trim()
+    const epName = String(ep.name || 'Full').trim()
+    const epSlug = String(ep.slug || ep.id).trim()
+    const list = serverMap.get(svName) || []
+    list.push({
+      name: epName,
+      slug: epSlug,
+      linkEmbed: `${embedOrigin}/embed/${ep.id}`,
+      linkM3u8: '',
+    })
+    serverMap.set(svName, list)
+  }
+  const servers: EdgeEpisodeServer[] = Array.from(serverMap.entries()).map(([serverName, serverData]) => ({
+    serverName,
+    serverData,
+  }))
+  const detail: EdgeMovieDetail = {
+    name: String(matched.name || ''),
+    originName: String(matched.origin_name || ''),
+    slug: String(matched.slug || ''),
+    content: String(matched.description || matched.content || '').replace(/<[^>]+>/g, ''),
+    posterUrl: fixImg(matched.poster || matched.poster_url || matched.thumbnail),
+    thumbUrl: fixImg(matched.thumbnail || matched.thumb_url || matched.poster),
+    year: Number(matched.publish_year) || undefined,
+    quality: String(matched.quality || 'HD'),
+    lang: String(matched.lang || 'Vietsub'),
+    time: String(matched.episode_time || ''),
+    episodeCurrent: matched.latestEpisodes?.[0]?.name ? `Tập ${matched.latestEpisodes[0].name}` : '',
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    categories: Array.isArray(matched.categories) ? matched.categories.map((c: any) => String(c.name || c || '')).filter(Boolean) : [],
+    imdbRating:
+      matched.imdb_rating && Number(matched.imdb_rating) > 0 ? Number(matched.imdb_rating).toFixed(1) : undefined,
+    source: src,
+  }
+  return { detail, servers }
+}
+
+async function handleMovieBundle(request: Request, url: URL): Promise<Response> {
+  const slug = (url.searchParams.get('slug') || '').trim()
+  const src = ((url.searchParams.get('src') || 'vsmov').trim() as EdgeSourceKey) || 'vsmov'
+  const hintName = (url.searchParams.get('name') || '').trim()
+  const hintOrigin = (url.searchParams.get('origin') || '').trim()
+  const hintYear = Number(url.searchParams.get('year') || '') || undefined
+  const noCache = url.searchParams.get('nocache') === '1'
+
+  if (!slug) {
+    return new Response(JSON.stringify({ error: 'Missing slug' }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+    })
+  }
+
+  // Edge Cache lookup (15 minutes TTL)
+  const cache = (caches as unknown as { default: Cache }).default
+  const cacheKey = new Request(url.toString(), { method: 'GET' })
+  if (!noCache) {
+    const cached = await cache.match(cacheKey)
+    if (cached) return cached
+  }
+
+  const startedAt = Date.now()
+  const baseSlug = slug.replace(/-(?:19|20)\d{2}$/, '')
+
+  // Phase 1: Fire direct slug lookups for N1, N2, N3, N4, N6 in parallel immediately!
+  const directVsmovP = edgeVsmovDetail(src === 'vsmov' ? slug : baseSlug)
+  const directPhimApiP = edgePhimApiDetail(src === 'phimapi' ? slug : baseSlug)
+  const directNguoncP = edgeNguoncDetail(src === 'nguonc' ? slug : baseSlug)
+  const directMotphimP = edgeMotphimDetail(src === 'motphim' ? slug : baseSlug)
+  const directMephimP = edgeMephimDetail(src === 'mephim' ? slug : baseSlug)
+
+  // Determine primary detail ASAP
+  let primaryRes: { detail: EdgeMovieDetail | null; servers: EdgeEpisodeServer[] } = { detail: null, servers: [] }
+  if (src === 'vsmov') primaryRes = await directVsmovP
+  else if (src === 'phimapi') primaryRes = await directPhimApiP
+  else if (src === 'nguonc') primaryRes = await directNguoncP
+  else if (src === 'motphim') primaryRes = await directMotphimP
+  else if (src === 'mephim') primaryRes = await directMephimP
+  else if (src === 'rophim' || src === 'cobephim') {
+    const initTerms = Array.from(new Set([hintName, hintOrigin, baseSlug.replace(/-/g, ' ')].filter((t) => t.length >= 2)))
+    primaryRes = await edgeJsonMovieWithEpisodes(src, initTerms, {
+      name: hintName || baseSlug.replace(/-/g, ' '),
+      originName: hintOrigin,
+      slug: baseSlug,
+      year: hintYear,
+    })
+  }
+
+  const primaryDetail: EdgeMovieDetail = primaryRes.detail || {
+    name: hintName || baseSlug.replace(/-/g, ' '),
+    originName: hintOrigin,
+    slug,
+    content: '',
+    posterUrl: '',
+    thumbUrl: '',
+    year: hintYear,
+    categories: [],
+    source: src,
+  }
+
+  const rawDisplayName =
+    primaryDetail.name && primaryDetail.name !== slug ? primaryDetail.name : hintName || baseSlug.replace(/-/g, ' ')
+  const key = rawDisplayName.split('(')[0].replace(/:/g, ' ').replace(/\s+/g, ' ').trim()
+  const parenAlt = rawDisplayName.match(/\(([^)]+)\)/)?.[1]?.trim() || ''
+  const originKey = (primaryDetail.originName || hintOrigin || '')
+    .replace(/^Nguồn:.*$/i, '')
+    .split('(')[0]
+    .replace(/:/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const year = primaryDetail.year || hintYear
+  const yearSlug = year && !baseSlug.endsWith(`-${year}`) ? `${baseSlug}-${year}` : ''
+  const targetIdentity: EdgeMovieIdentity = {
+    name: rawDisplayName,
+    originName: originKey,
+    slug: baseSlug,
+    year,
+    isSeries: detectIsSeries(primaryDetail, primaryRes.servers),
+  }
+  const searchTerms = Array.from(new Set([key, parenAlt, originKey].filter((t) => t.length >= 2))).slice(0, 2)
+
+  const details: Partial<Record<EdgeSourceKey, EdgeMovieDetail>> = {}
+  const sources: Record<EdgeSourceKey, EdgeEpisodeServer[]> = {
+    vsmov: [],
+    phimapi: [],
+    nguonc: [],
+    motphim: [],
+    cobephim: [],
+    mephim: [],
+    rophim: [],
+  }
+  if (primaryRes.detail) details[src] = primaryRes.detail
+  sources[src] = primaryRes.servers
+
+  const verify = (res: { detail: EdgeMovieDetail | null; servers: EdgeEpisodeServer[] }, candSlug: string) => {
+    if (!res.detail || res.servers.length === 0) return false
+    return isStrictSameMovie(targetIdentity, {
+      name: res.detail.name !== candSlug ? res.detail.name : '',
+      originName: res.detail.originName,
+      slug: candSlug,
+      year: res.detail.year,
+      isSeries: detectIsSeries(res.detail, res.servers),
+    })
+  }
+
+  // Phase 2: Resolve all remaining 6 sources in parallel!
+  const tasks: Promise<void>[] = []
+
+  const resolveClassic = async (
+    sKey: 'vsmov' | 'phimapi' | 'nguonc' | 'motphim' | 'mephim',
+    directP: Promise<{ detail: EdgeMovieDetail | null; servers: EdgeEpisodeServer[] }>,
+    getBySlug: (sl: string) => Promise<{ detail: EdgeMovieDetail | null; servers: EdgeEpisodeServer[] }>,
+    searchByTerm: (q: string) => Promise<{ name: string; originName?: string; slug: string; year?: number }[]>
+  ) => {
+    if (sKey === src) return
+    const d1 = await directP
+    if (verify(d1, baseSlug)) {
+      if (d1.detail) details[sKey] = d1.detail
+      sources[sKey] = d1.servers
+      return
+    }
+    const [dYear, ...sLists] = await Promise.all([
+      yearSlug ? getBySlug(yearSlug) : Promise.resolve({ detail: null, servers: [] }),
+      ...searchTerms.map((t) => searchByTerm(t)),
+    ])
+    if (yearSlug && verify(dYear, yearSlug)) {
+      if (dYear.detail) details[sKey] = dYear.detail
+      sources[sKey] = dYear.servers
+      return
+    }
+    const best = sLists.flat().find((it) =>
+      isStrictSameMovie(targetIdentity, {
+        name: it.name,
+        originName: it.originName,
+        slug: it.slug,
+        year: it.year,
+      })
+    )
+    if (best?.slug) {
+      const d2 = await getBySlug(best.slug)
+      if (d2.servers.length > 0) {
+        const enriched: EdgeMovieDetail = {
+          ...(d2.detail || { name: best.name, slug: best.slug, content: '', posterUrl: '', thumbUrl: '', categories: [], source: sKey }),
+          name: d2.detail?.name && d2.detail.name !== best.slug ? d2.detail.name : best.name,
+          originName: d2.detail?.originName || best.originName,
+          year: d2.detail?.year || best.year,
+        }
+        if (verify({ detail: enriched, servers: d2.servers }, best.slug)) {
+          details[sKey] = enriched
+          sources[sKey] = d2.servers
+        }
+      }
+    }
+  }
+
+  tasks.push(
+    resolveClassic('vsmov', directVsmovP, edgeVsmovDetail, async (q) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const d = await fetchEdgeJson<any>(`https://vsmov.com/api/tim-kiem?keyword=${encodeURIComponent(q)}&page=1`)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return (d?.items || []).map((it: any) => ({ name: String(it.name || ''), originName: String(it.origin_name || ''), slug: String(it.slug || ''), year: Number(it.year) || undefined }))
+    })
+  )
+  tasks.push(
+    resolveClassic('phimapi', directPhimApiP, edgePhimApiDetail, async (q) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const d = await fetchEdgeJson<any>(`https://phimapi.com/v1/api/tim-kiem?keyword=${encodeURIComponent(q)}&limit=12`)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return (d?.data?.items || []).map((it: any) => ({ name: String(it.name || ''), originName: String(it.origin_name || ''), slug: String(it.slug || ''), year: Number(it.year) || undefined }))
+    })
+  )
+  tasks.push(
+    resolveClassic('nguonc', directNguoncP, edgeNguoncDetail, async (q) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const d = await fetchEdgeJson<any>(`https://phim.nguonc.com/api/films/search?keyword=${encodeURIComponent(q)}`)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return (d?.items || []).map((it: any) => ({ name: String(it.name || ''), originName: String(it.original_name || ''), slug: String(it.slug || '') }))
+    })
+  )
+  tasks.push(
+    resolveClassic('motphim', directMotphimP, edgeMotphimDetail, async (q) => {
+      const html = await fetchEdgeText(`https://motphimo.com/?s=${encodeURIComponent(q)}`, 'https://motphimo.com/', 3000)
+      if (!html) return []
+      const out: { name: string; slug: string }[] = []
+      const seen = new Set<string>()
+      const rx = /href="https?:\/\/[^"]*\/phim\/([a-z0-9-]+)\/?"[^>]*title="([^"]{2,150})"/gi
+      let m: RegExpExecArray | null
+      while ((m = rx.exec(html)) !== null && out.length < 12) {
+        if (!seen.has(m[1])) {
+          seen.add(m[1])
+          out.push({ slug: m[1], name: decodeHtml(m[2]) })
+        }
+      }
+      return out
+    })
+  )
+  tasks.push(
+    resolveClassic('mephim', directMephimP, edgeMephimDetail, async (q) => {
+      const html = await fetchEdgeText(`https://mephim.cc/tim-kiem?q=${encodeURIComponent(q)}`, 'https://mephim.cc/', 2800)
+      if (!html) return []
+      const out: { name: string; slug: string }[] = []
+      const seen = new Set<string>()
+      const rx = /\/phim\/([a-z0-9-]{3,})/g
+      let m: RegExpExecArray | null
+      while ((m = rx.exec(html)) !== null && out.length < 10) {
+        if (!seen.has(m[1])) {
+          seen.add(m[1])
+          out.push({ slug: m[1], name: m[1].replace(/-/g, ' ') })
+        }
+      }
+      return out
+    })
+  )
+
+  if (src !== 'cobephim') {
+    tasks.push(
+      edgeJsonMovieWithEpisodes('cobephim', searchTerms, targetIdentity).then((res) => {
+        if (res.servers.length > 0) {
+          if (res.detail) details.cobephim = res.detail
+          sources.cobephim = res.servers
+        }
+      })
+    )
+  }
+  if (src !== 'rophim') {
+    tasks.push(
+      edgeJsonMovieWithEpisodes('rophim', searchTerms, targetIdentity).then((res) => {
+        if (res.servers.length > 0) {
+          if (res.detail) details.rophim = res.detail
+          sources.rophim = res.servers
+        }
+      })
+    )
+  }
+
+  await Promise.allSettled(tasks)
+
+  const body = JSON.stringify({
+    slug,
+    primarySource: src,
+    elapsedMs: Date.now() - startedAt,
+    details,
+    sources,
+  })
+  const resp = new Response(body, {
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'public, max-age=900, s-maxage=900',
+    },
+  })
+  if (!noCache) {
+    // Store in Cloudflare Edge Cache asynchronously
+    cache.put(cacheKey, resp.clone()).catch(() => {})
+  }
+  return resp
+}
+
+// ── Full HLS Manifest & Segment Rewriter (/api/hls) ───────────────────────
+async function handleHlsProxy(url: URL): Promise<Response> {
+  const target = url.searchParams.get('url') || ''
+  const referer = url.searchParams.get('referer') || ''
+  const isSegParam = url.searchParams.get('seg') === '1'
+  if (!target.startsWith('http://') && !target.startsWith('https://')) {
+    return new Response('Invalid url', { status: 400, headers: { 'Access-Control-Allow-Origin': '*' } })
+  }
+  const headers = new Headers({ 'User-Agent': UA, Accept: '*/*' })
+  if (referer) headers.set('Referer', referer)
+  try {
+    const upstream = await fetch(target, { headers, redirect: 'follow' })
+    const finalUrl = upstream.url || target
+    const ct = (upstream.headers.get('content-type') || '').toLowerCase()
+    const isManifest =
+      !isSegParam &&
+      (finalUrl.includes('.m3u8') || ct.includes('mpegurl') || ct.includes('x-mpegurl'))
+
+    if (isManifest) {
+      const text = await upstream.text()
+      if (!text.trimStart().startsWith('#EXTM3U')) {
+        // Upstream returned GeoIP HTML block (e.g. phim1280.tv VN-only) -> 302 redirect to direct URL!
+        return new Response(null, {
+          status: 302,
+          headers: {
+            Location: finalUrl,
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'no-store',
+          },
+        })
+      }
+      const makeProxy = (rawUri: string, forceSeg: boolean) => {
+        const abs = new URL(rawUri, finalUrl).toString()
+        const p = new URLSearchParams({ url: abs })
+        if (referer) p.set('referer', referer)
+        if (forceSeg && !abs.includes('.m3u8')) p.set('seg', '1')
+        return `${url.origin}/api/hls?${p.toString()}`
+      }
+      const lines = text.split(/\r?\n/)
+      let nextIsVariant = false
+      const rewritten = lines
+        .map((line) => {
+          const trimmed = line.trim()
+          if (!trimmed) return line
+          if (trimmed.startsWith('#')) {
+            if (trimmed.startsWith('#EXT-X-STREAM-INF')) nextIsVariant = true
+            if (trimmed.includes('URI="')) {
+              return trimmed.replace(/URI="([^"]+)"/g, (_m, uri) => {
+                const isSubM3u8 = uri.includes('.m3u8') || trimmed.startsWith('#EXT-X-MEDIA')
+                return `URI="${makeProxy(uri, !isSubM3u8)}"`
+              })
+            }
+            return line
+          }
+          const isSubM3u8 = nextIsVariant || trimmed.includes('.m3u8')
+          nextIsVariant = false
+          return makeProxy(trimmed, !isSubM3u8)
+        })
+        .join('\n')
+
+      return new Response(rewritten, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/vnd.apple.mpegurl; charset=utf-8',
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'public, max-age=30',
+        },
+      })
+    }
+
+    // Binary segment (.ts / fake-.png MPEG-TS / .m4s / .key): strip fake PNG header at Edge!
+    const buf = await upstream.arrayBuffer()
+    const bytes = new Uint8Array(buf)
+    let outBuf = buf
+    let outType = upstream.headers.get('content-type') || 'video/mp2t'
+    if (bytes.length > 376 && bytes[0] !== 0x47) {
+      const limit = Math.min(bytes.length - 189, 4096)
+      for (let i = 1; i < limit; i++) {
+        if (bytes[i] === 0x47 && bytes[i + 188] === 0x47) {
+          outBuf = buf.slice(i)
+          outType = 'video/mp2t'
+          break
+        }
+      }
+    }
+    return new Response(outBuf, {
+      status: upstream.status,
+      headers: {
+        'Content-Type': outType,
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'public, max-age=3600',
+      },
+    })
+  } catch (err) {
+    return new Response(JSON.stringify({ error: String(err) }), {
+      status: 502,
+      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+    })
+  }
+}
+
+// ── Edge Stream Resolver (/api/resolve-stream) ────────────────────────────
+async function handleResolveStream(url: URL): Promise<Response> {
+  const embed = (url.searchParams.get('embed') || '').trim()
+  const directM3u8 = (url.searchParams.get('m3u8') || '').trim()
+  const refererParam = (url.searchParams.get('referer') || '').trim()
+
+  const jsonResp = (data: unknown) =>
+    new Response(JSON.stringify(data), {
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'public, max-age=300',
+      },
+    })
+
+  if (directM3u8) {
+    return jsonResp({ m3u8Url: directM3u8, embedUrl: embed || directM3u8, referer: refererParam || 'https://vsmov.com/', subtitles: [] })
+  }
+  if (!embed) {
+    return jsonResp({ m3u8Url: null, embedUrl: '', referer: '', subtitles: [] })
+  }
+
+  // 1. N7 RoPhim: https://api.clubc.org/embed/<id> -> hex-XOR decrypt with mySecretKey2024
+  if (embed.includes('api.clubc.org/embed/')) {
+    const html = await fetchEdgeText(embed, `${ROPHIM_BASE}/`, 4500)
+    const enc = html?.match(/"encrypted_url"\s*:\s*"([0-9a-fA-F]+)"/)?.[1]
+    const m3u8Url = enc ? xorDecryptHex(enc, ROPHIM_XOR_KEY) : null
+    const subMatches = html ? Array.from(html.matchAll(/(https?:\/\/[^"'\s<>\\]+\.(?:vtt|srt)(?:\?[^"'\s<>\\]*)?)/gi)).map((m) => m[1]) : []
+    const subtitles = Array.from(new Set(subMatches)).map((u, idx) => ({
+      name: u.toLowerCase().includes('vi') ? 'Tiếng Việt' : u.toLowerCase().includes('en') ? 'English' : `Phụ đề #${idx + 1}`,
+      url: u,
+      code: u.toLowerCase().includes('en') ? 'en' : 'vi',
+    }))
+    return jsonResp({ m3u8Url, embedUrl: embed, referer: `${ROPHIM_BASE}/`, subtitles })
+  }
+
+  // 2. N5 Cobephim: https://egluy2hhb21vaw5ndw9pbmhl.darkbytes.xyz/embed/<id> -> plain JSON playUrl
+  if (embed.includes('darkbytes.xyz/embed/')) {
+    const html = await fetchEdgeText(embed, `${COBEPHIM_BASE}/`, 4500)
+    const rawPlay = html?.match(/"playUrl"\s*:\s*"([^"]+)"/)?.[1] || ''
+    const m3u8Url = rawPlay ? rawPlay.replace(/\\\//g, '/') : null
+    const subMatches = html ? Array.from(html.matchAll(/(https?:\/\/[^"'\s<>\\]+\.(?:vtt|srt)(?:\?[^"'\s<>\\]*)?)/gi)).map((m) => m[1].replace(/\\\//g, '/')) : []
+    const subtitles = Array.from(new Set(subMatches)).map((u, idx) => ({
+      name: u.toLowerCase().includes('vi') ? 'Tiếng Việt' : u.toLowerCase().includes('en') ? 'English' : `Phụ đề #${idx + 1}`,
+      url: u,
+      code: u.toLowerCase().includes('en') ? 'en' : 'vi',
+    }))
+    return jsonResp({ m3u8Url, embedUrl: embed, referer: `${COBEPHIM_BASE}/`, subtitles })
+  }
+
+  // 3. N4 MotPhim: /xem-phim/
+  if (embed.includes('/xem-phim/')) {
+    const mpRef = 'https://motphimo.com/'
+    const html = await fetchEdgeText(embed, mpRef, 4500)
+    if (!html) return jsonResp({ m3u8Url: null, embedUrl: embed, referer: mpRef, subtitles: [] })
+    const m3u8s = Array.from(html.matchAll(/data-link="(https?:\/\/[^"]+\.m3u8[^"]*)"/g)).map((m) => m[1])
+    const m3u8Url = m3u8s.find((u) => !u.includes('streamvsmov')) || m3u8s[0] || null
+    const subUrl = html.match(/data-subtitle="(https?:\/\/[^"]+)"/)?.[1]
+    const subtitles = subUrl ? [{ name: 'Tiếng Việt', url: subUrl, code: 'vi' }] : []
+    return jsonResp({ m3u8Url, embedUrl: embed, referer: mpRef, subtitles })
+  }
+
+  // 4. N1 VSMOV streamvsmov /video/<uuid>
+  const vsMatch = embed.match(/^(https?:\/\/[^/]+)\/video\/([a-f0-9-]{8,})/i)
+  if (vsMatch) {
+    const origin = vsMatch[1]
+    const uuid = vsMatch[2]
+    const m3u8Url = `${origin}/stream/${uuid}/master.m3u8`
+    const subMap = new Map<string, { name: string; url: string; code: string }>()
+    const html = await fetchEdgeText(embed, `${origin}/`, 3500)
+    if (html) {
+      const vtts = Array.from(html.matchAll(/(?:https?:\/\/[^"'\s<>\\]+|\/[^"'\s<>\\]+)\.(?:vtt|srt)(?:\?[^"'\s<>\\]*)?/gi)).map(
+        (m) => (m[0].startsWith('http') ? m[0] : `${origin}${m[0]}`)
+      )
+      vtts.forEach((u, idx) => {
+        const lower = u.toLowerCase()
+        const isEn = lower.includes('/en') || lower.includes('_en') || lower.includes('eng')
+        const isVi = lower.includes('/vi') || lower.includes('_vi') || lower.includes('vie')
+        const name = isVi ? 'Tiếng Việt' : isEn ? 'English' : `Phụ đề #${idx + 1}`
+        if (!subMap.has(u)) subMap.set(u, { name, url: u, code: isEn ? 'en' : 'vi' })
+      })
+    }
+    return jsonResp({ m3u8Url, embedUrl: embed, referer: `${origin}/`, subtitles: Array.from(subMap.values()) })
+  }
+
+  // 5. Generic embed fallback
+  try {
+    const origin = new URL(embed).origin + '/'
+    const html = await fetchEdgeText(embed, origin, 4000)
+    const m3u8Url = html?.match(/https?:\/\/[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*/)?.[0] || null
+    const vtts = html ? Array.from(html.matchAll(/https?:\/\/[^"'\s<>\\]+\.vtt[^"'\s<>\\]*/g)).map((m) => m[0]) : []
+    const subtitles = Array.from(new Set(vtts)).map((u, idx) => ({
+      name: u.includes('vi') ? 'Tiếng Việt' : u.includes('en') ? 'English' : `Phụ đề #${idx + 1}`,
+      url: u,
+      code: u.includes('en') ? 'en' : 'vi',
+    }))
+    return jsonResp({ m3u8Url, embedUrl: embed, referer: origin, subtitles })
+  } catch {
+    return jsonResp({ m3u8Url: null, embedUrl: embed, referer: '', subtitles: [] })
+  }
 }
 
 async function fetchMovieMeta(slug: string, src: string): Promise<{ title: string; desc: string; image: string } | null> {
@@ -113,6 +1096,39 @@ export default {
       })
     }
 
+    // 1-Request 7-Source Aggregator (/api/movie-bundle)
+    if (url.pathname === '/api/movie-bundle') {
+      if (request.method === 'OPTIONS') {
+        return new Response(null, {
+          status: 204,
+          headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS' },
+        })
+      }
+      return handleMovieBundle(request, url)
+    }
+
+    // Full HLS Manifest & Segment Rewriter (/api/hls)
+    if (url.pathname === '/api/hls') {
+      if (request.method === 'OPTIONS') {
+        return new Response(null, {
+          status: 204,
+          headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS' },
+        })
+      }
+      return handleHlsProxy(url)
+    }
+
+    // Fast Server-Side Stream Extractor (/api/resolve-stream)
+    if (url.pathname === '/api/resolve-stream') {
+      if (request.method === 'OPTIONS') {
+        return new Response(null, {
+          status: 204,
+          headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS' },
+        })
+      }
+      return handleResolveStream(url)
+    }
+
     // Transparently forward Account / Cloud Sync / Admin APIs to isolated lumiplay-auth D1 Worker
     if (
       url.pathname.startsWith('/api/auth/') ||
@@ -141,7 +1157,7 @@ export default {
       })
     }
 
-    // Real Domain Redirect & Health Detector for N1-N6 + custom sources
+    // Real Domain Redirect & Health Detector for N1-N7 + custom sources
     if (url.pathname === '/api/detect-domain') {
       const target = url.searchParams.get('url') || ''
       const type = url.searchParams.get('type') || 'vsmov'
@@ -159,17 +1175,16 @@ export default {
             ? `${base}/api/danh-sach/phim-moi-cap-nhat?page=1`
             : type === 'nguonc'
               ? `${base}/api/films/phim-moi-cap-nhat?page=1`
-              : `${base}/`
+              : type === 'rophim'
+                ? `${base}/api/baseapi/api/v1/movies/hot`
+                : `${base}/`
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), 7000)
       try {
         const res = await fetch(probeUrl, {
           signal: controller.signal,
           redirect: 'follow',
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-          },
+          headers: { 'User-Agent': UA },
         })
         const finalOrigin = new URL(res.url).origin + '/'
         const origOrigin = new URL(target).origin + '/'
@@ -178,8 +1193,8 @@ export default {
         const hasValidContent =
           res.ok &&
           text.length > 200 &&
-          (type === 'phimapi' || type === 'kkphim' || type === 'vsmov' || type === 'nguonc'
-            ? text.includes('"items"') || text.includes('"slug"')
+          (type === 'phimapi' || type === 'kkphim' || type === 'vsmov' || type === 'nguonc' || type === 'rophim'
+            ? text.includes('"items"') || text.includes('"slug"') || text.includes('"result"')
             : text.includes('/phim/') || text.includes('og:title') || text.includes('movie'))
         return new Response(
           JSON.stringify({
@@ -233,11 +1248,7 @@ export default {
         })
       }
       try {
-        const headers = new Headers({
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-          Accept: '*/*',
-        })
+        const headers = new Headers({ 'User-Agent': UA, Accept: '*/*' })
         if (referer) headers.set('Referer', referer)
         const isStream = target.includes('.m3u8') || target.includes('.ts')
         const isImage = /\.(?:webp|jpe?g|png|gif|avif|ico)(?:\?|$)/i.test(target)
@@ -274,13 +1285,11 @@ export default {
       const isKnown = isKnownSpaRoute(cleanPath)
 
       if (!isKnown) {
-        // Real HTTP 404 for unknown routes (prevents soft-404)
         const html = await assetRes.text()
         const headers = new Headers(assetRes.headers)
         return new Response(html, { status: 404, headers })
       }
 
-      // Inject dynamic OG / title tags for movie detail & watch pages (Facebook/Zalo previews)
       const movieMatch = cleanPath.match(/^\/(?:phim|xem-phim)\/([^/]+)$/)
       if (movieMatch) {
         const slug = decodeURIComponent(movieMatch[1])

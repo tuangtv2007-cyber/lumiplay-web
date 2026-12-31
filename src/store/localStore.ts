@@ -19,6 +19,7 @@ export const DEFAULT_SOURCES: ApiSourceConfig[] = [
   { id: 'motphim', name: 'MotPhim', url: 'https://motphimo.com/', type: 'motphim', enabled: true },
   { id: 'cobephim', name: 'Cobephim', url: 'https://cobephim.skin/', type: 'cobephim', enabled: true },
   { id: 'mephim', name: 'MePhim', url: 'https://mephim.cc/', type: 'mephim', enabled: true },
+  { id: 'rophim', name: 'RoPhim', url: 'https://rophimz.org.vc/', type: 'rophim', enabled: true },
 ]
 
 export function loadSources(): ApiSourceConfig[] {
@@ -27,12 +28,16 @@ export function loadSources(): ApiSourceConfig[] {
     if (!raw) return DEFAULT_SOURCES
     const parsed = JSON.parse(raw) as ApiSourceConfig[]
     if (!parsed.length) return DEFAULT_SOURCES
-    // Auto-migrate known redirected legacy domains
-    return parsed.map((s) => {
+    // Auto-migrate known redirected legacy domains & auto-append N7 RoPhim if missing
+    const migrated = parsed.map((s) => {
       if (s.url.includes('cobephim.help')) return { ...s, url: 'https://cobephim.skin/' }
       if (s.url.includes('motphime.com')) return { ...s, url: 'https://motphimo.com/' }
       return s
     })
+    if (!migrated.some((s) => s.type === 'rophim' || s.id === 'rophim')) {
+      migrated.push({ id: 'rophim', name: 'RoPhim', url: 'https://rophimz.org.vc/', type: 'rophim', enabled: true })
+    }
+    return migrated
   } catch {
     return DEFAULT_SOURCES
   }

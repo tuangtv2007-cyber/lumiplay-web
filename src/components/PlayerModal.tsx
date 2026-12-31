@@ -162,6 +162,21 @@ export function PlayerModal({
     })
   }, [movie.slug])
 
+  const sourceCodeOf = (id: MovieDetail['source']) =>
+    id === 'vsmov'
+      ? 'N1'
+      : id === 'phimapi'
+        ? 'N2'
+        : id === 'nguonc'
+          ? 'N3'
+          : id === 'motphim'
+            ? 'N4'
+            : id === 'cobephim'
+              ? 'N5'
+              : id === 'mephim'
+                ? 'N6'
+                : 'N7'
+
   const cachedSources = liveCached
   const sourceList: { id: MovieDetail['source']; label: string; svs: EpisodeServer[] }[] = (
     [
@@ -171,6 +186,7 @@ export function PlayerModal({
       { id: 'motphim' as const, label: 'N4', svs: activeSource === 'motphim' ? activeServers : cachedSources?.motphim || [] },
       { id: 'cobephim' as const, label: 'N5', svs: activeSource === 'cobephim' ? activeServers : cachedSources?.cobephim || [] },
       { id: 'mephim' as const, label: 'N6', svs: activeSource === 'mephim' ? activeServers : cachedSources?.mephim || [] },
+      { id: 'rophim' as const, label: 'N7', svs: activeSource === 'rophim' ? activeServers : cachedSources?.rophim || [] },
     ]
   ).filter((s) => s.svs.length > 0)
 
@@ -208,13 +224,12 @@ export function PlayerModal({
     setServerIdx(0)
     setEpIdx(nextEp)
     onSourceChange?.(srcId, svs)
-    const label =
-      srcId === 'vsmov' ? 'N1' : srcId === 'phimapi' ? 'N2' : srcId === 'nguonc' ? 'N3' : srcId === 'motphim' ? 'N4' : srcId === 'cobephim' ? 'N5' : 'N6'
+    const label = sourceCodeOf(srcId)
     setHudToast(customToast || `Đang tải phim từ nguồn ${label}...`)
     window.setTimeout(() => setHudToast(null), customToast ? 3200 : 2200)
   }
 
-  // 9-second loading timeout watchdog: auto-switch to next clean source or show Retry
+  // 4.5-second fast loading timeout watchdog: auto-switch to next clean source on 4G/5G!
   useEffect(() => {
     if (!loading || error || fallbackEmbed) return
     const timer = window.setTimeout(() => {
@@ -222,15 +237,14 @@ export function PlayerModal({
       const nextClean = sourceList.find(
         (s) => s.id !== activeSource && s.id !== 'nguonc' && !triedSourcesRef.current.has(s.id) && s.svs.length > 0
       )
-      const curLabel =
-        activeSource === 'vsmov' ? 'N1' : activeSource === 'phimapi' ? 'N2' : activeSource === 'nguonc' ? 'N3' : activeSource === 'motphim' ? 'N4' : activeSource === 'cobephim' ? 'N5' : 'N6'
+      const curLabel = sourceCodeOf(activeSource)
       if (nextClean) {
-        handleQuickSwitchSource(nextClean.id, nextClean.svs, `Nguồn ${curLabel} chậm, đã chuyển sang nguồn ${nextClean.label}`)
+        handleQuickSwitchSource(nextClean.id, nextClean.svs, `Nguồn ${curLabel} chậm, đã tự chuyển sang ${nextClean.label}`)
       } else {
         setLoading(false)
-        setError(`Nguồn ${curLabel} phản hồi quá lâu (>9s). Vui lòng thử lại hoặc chọn nguồn khác.`)
+        setError(`Nguồn ${curLabel} phản hồi quá lâu. Vui lòng thử lại hoặc chọn nguồn khác ở góc trên.`)
       }
-    }, 9000)
+    }, 4500)
     return () => window.clearTimeout(timer)
   }, [loading, error, fallbackEmbed, activeSource, epIdx, retryNonce])
 
@@ -337,9 +351,11 @@ export function PlayerModal({
           })
           hls.on(Hls.Events.ERROR, (_e, data) => {
             if (data.fatal) {
-              // Retry through proxy if direct CORS fails
-              if (!streamUrl.startsWith('/api/proxy')) {
-                hls?.loadSource(proxyUrl(streamUrl, resolved.referer))
+              // Retry through full HLS Edge Rewriter (/api/hls) if direct stream fails on 4G/5G or CORS!
+              if (!streamUrl.startsWith('/api/hls') && !streamUrl.startsWith('/api/proxy')) {
+                const p = new URLSearchParams({ url: streamUrl })
+                if (resolved.referer) p.set('referer', resolved.referer)
+                hls?.loadSource(`/api/hls?${p.toString()}`)
               } else {
                 setError('Lỗi phát video. Hãy thử đổi nguồn hoặc tải lại.')
                 setLoading(false)
@@ -477,18 +493,7 @@ export function PlayerModal({
                 <h2 className="truncate text-sm font-bold text-white sm:text-base">{movie.name}</h2>
                 <p className="text-xs text-[#F5C451]">
                   {/^tập\s+/i.test(currentEp?.name || '') ? currentEp?.name : `Tập ${currentEp?.name}`} •{' '}
-                  {activeServers[serverIdx]?.serverName} •{' '}
-                  {activeSource === 'vsmov'
-                    ? 'N1'
-                    : activeSource === 'phimapi'
-                      ? 'N2'
-                      : activeSource === 'nguonc'
-                        ? 'N3'
-                        : activeSource === 'motphim'
-                          ? 'N4'
-                          : activeSource === 'cobephim'
-                            ? 'N5'
-                            : 'N6'}
+                  {activeServers[serverIdx]?.serverName} • {sourceCodeOf(activeSource)}
                 </p>
               </div>
             </div>
@@ -651,18 +656,7 @@ export function PlayerModal({
                 <h2 className="truncate text-sm font-bold text-white sm:text-base">{movie.name}</h2>
                 <p className="text-xs text-[#F5C451]">
                   {/^tập\s+/i.test(currentEp?.name || '') ? currentEp?.name : `Tập ${currentEp?.name}`} •{' '}
-                  {activeServers[serverIdx]?.serverName} •{' '}
-                  {activeSource === 'vsmov'
-                    ? 'N1'
-                    : activeSource === 'phimapi'
-                      ? 'N2'
-                      : activeSource === 'nguonc'
-                        ? 'N3'
-                        : activeSource === 'motphim'
-                          ? 'N4'
-                          : activeSource === 'cobephim'
-                            ? 'N5'
-                            : 'N6'}
+                  {activeServers[serverIdx]?.serverName} • {sourceCodeOf(activeSource)}
                 </p>
               </div>
             </div>

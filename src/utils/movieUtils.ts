@@ -16,8 +16,9 @@ export function normalizeCompactKey(s: string): string {
 }
 
 const SOURCE_PRIORITY: Record<MovieItem['source'], number> = {
-  vsmov: 6,
-  phimapi: 5,
+  vsmov: 7,
+  phimapi: 6,
+  rophim: 5,
   nguonc: 4,
   motphim: 3,
   cobephim: 2,

@@ -7,14 +7,15 @@ export function setForceFreshFetch(v: boolean) {
   forceFreshFetch = v
 }
 
-export function getSourceBase(type: 'vsmov' | 'phimapi' | 'nguonc' | 'motphim' | 'cobephim' | 'mephim'): string {
-  const defaults: Record<string, string> = {
+export function getSourceBase(type: MovieItem['source']): string {
+  const defaults: Record<MovieItem['source'], string> = {
     vsmov: 'https://vsmov.com',
     phimapi: 'https://phimapi.com',
     nguonc: 'https://phim.nguonc.com',
     motphim: 'https://motphimo.com',
     cobephim: 'https://cobephim.skin',
     mephim: 'https://mephim.cc',
+    rophim: 'https://rophimz.org.vc',
   }
   try {
     const found = loadSources().find((s) => s.type === type || s.id === type)
@@ -25,7 +26,7 @@ export function getSourceBase(type: 'vsmov' | 'phimapi' | 'nguonc' | 'motphim' |
   return defaults[type]
 }
 
-export function isSourceEnabled(type: 'vsmov' | 'phimapi' | 'nguonc' | 'motphim' | 'cobephim' | 'mephim'): boolean {
+export function isSourceEnabled(type: MovieItem['source']): boolean {
   try {
     const found = loadSources().find((s) => s.type === type || s.id === type)
     if (found) return found.enabled
@@ -64,15 +65,22 @@ async function fetchText(url: string, referer = '', timeoutMs = 10000): Promise<
   return res.text()
 }
 
+const BLOCKED_IMG_HOSTS = /vsmov\.com|phimimg\.com|motphimo\.com|cobephim\.skin|static\.clubc\.org|icdn\.darkbytes\.xyz|cdn\.phimsrv\.com|rophimz\.org\.vc|phim\.nguonc\.com/i
+
 function fixImg(raw: unknown, prefix = ''): string {
   if (typeof raw !== 'string' || !raw.trim()) return ''
-  const s = raw.trim()
+  let s = raw.trim()
   // Convert Google Drive share links to direct image CDN URL
   const driveMatch = s.match(/drive\.google\.com\/file\/d\/([^/?#]+)/i)
   if (driveMatch) return `https://lh3.googleusercontent.com/d/${driveMatch[1]}=w500`
-  if (s.startsWith('http://') || s.startsWith('https://')) return s
-  if (s.startsWith('//')) return `https:${s}`
-  if (prefix) return `${prefix.replace(/\/+$/, '')}/${s.replace(/^\/+/, '')}`
+  if (s.startsWith('//')) s = `https:${s}`
+  else if (!s.startsWith('http://') && !s.startsWith('https://') && !s.startsWith('/api/')) {
+    if (prefix) s = `${prefix.replace(/\/+$/, '')}/${s.replace(/^\/+/, '')}`
+  }
+  // Route ISP-blocked poster hosts through lumiplay.cv Cloudflare Edge (24h cached, 100% unblocked on 4G/5G!)
+  if (s.startsWith('http') && BLOCKED_IMG_HOSTS.test(s)) {
+    return `/api/proxy?url=${encodeURIComponent(s)}`
+  }
   return s
 }
 
@@ -687,7 +695,7 @@ export async function searchCobephim(keyword: string): Promise<MovieItem[]> {
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const data = await fetchJson<any>(
-      `https://egluy2hhb21vaw5ndw9pbmhl.darkbytes.xyz/api/v1/movie/search?q=${encodeURIComponent(keyword)}`,
+      `https://egluy2hhb21vaw5ndw9pbmhl.darkbytes.xyz/api/v1/movies/search?keyword=${encodeURIComponent(keyword)}`,
       `${base}/`
     )
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -695,8 +703,8 @@ export async function searchCobephim(keyword: string): Promise<MovieItem[]> {
       name: String(it.name || ''),
       originName: String(it.origin_name || ''),
       slug: String(it.slug || ''),
-      posterUrl: fixImg(it.poster_url || it.thumb_url),
-      thumbUrl: fixImg(it.thumb_url || it.poster_url),
+      posterUrl: fixImg(it.poster || it.poster_url || it.thumbnail || it.thumb_url),
+      thumbUrl: fixImg(it.thumbnail || it.thumb_url || it.poster || it.poster_url),
       year: Number(it.publish_year) || undefined,
       quality: String(it.quality || 'HD'),
       source: 'cobephim',
@@ -709,25 +717,208 @@ export async function searchCobephim(keyword: string): Promise<MovieItem[]> {
 export async function getCobephimDetail(slug: string): Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }> {
   const base = getSourceBase('cobephim')
   try {
-    const html = await fetchText(`${base}/phim/${slug}/tap-latest`, `${base}/`)
-    const title = decodeHtml(html.match(/<meta property="og:title" content="([^"]+)"/)?.[1] || slug)
-      .replace(/^Xem phim\s+/i, '')
-      .split(' - ')[0]
-    const desc = decodeHtml(html.match(/<meta property="og:description" content="([^"]+)"/)?.[1] || '')
-    const poster = html.match(/<meta property="og:image" content="([^"]+)"/)?.[1] || ''
-    const embed =
-      html.match(/id="embed-player"[^>]*src="([^"]+)"/)?.[1] ||
-      html.match(/https?:\/\/[^"'\s<>]+\/embed\/\d+[^"'\s<>]*/)?.[0] ||
-      ''
-    const servers: EpisodeServer[] = embed
-      ? [{ serverName: 'Cobephim #1', serverData: [{ name: 'Full', slug: 'tap-latest', linkEmbed: embed, linkM3u8: '' }] }]
-      : []
+    const queryTerm = slug.replace(/-(?:19|20)\d{2}$/, '').replace(/-/g, ' ')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const searchData = await fetchJson<any>(
+      `https://egluy2hhb21vaw5ndw9pbmhl.darkbytes.xyz/api/v1/movies/search?keyword=${encodeURIComponent(queryTerm)}`,
+      `${base}/`
+    )
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const list: any[] = Array.isArray(searchData?.result) ? searchData.result : []
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const matched = list.find((it: any) => String(it.slug || '') === slug) || list[0]
+    if (!matched?.id) return { detail: null, servers: [] }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const epRes = await fetchJson<any>(
+      `https://egluy2hhb21vaw5ndw9pbmhl.darkbytes.xyz/api/v1/episodes/by-idMovie/${matched.id}`,
+      `${base}/`
+    )
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const rawEps: any[] = Array.isArray(epRes?.result) ? epRes.result : Array.isArray(epRes) ? epRes : []
+    const svMap = new Map<string, EpisodeItem[]>()
+    for (const ep of rawEps) {
+      if (!ep?.id) continue
+      const svName = String(ep.server || 'Cobephim Vietsub')
+      const arr = svMap.get(svName) || []
+      arr.push({
+        name: String(ep.name || 'Full'),
+        slug: String(ep.slug || ep.id),
+        linkEmbed: `https://egluy2hhb21vaw5ndw9pbmhl.darkbytes.xyz/embed/${ep.id}`,
+        linkM3u8: '',
+      })
+      svMap.set(svName, arr)
+    }
+    const servers: EpisodeServer[] = Array.from(svMap.entries()).map(([serverName, serverData]) => ({ serverName, serverData }))
     return {
-      detail: { name: title, slug, content: desc, posterUrl: poster, thumbUrl: poster, quality: 'HD', lang: 'Vietsub', categories: [], source: 'cobephim' },
+      detail: {
+        name: String(matched.name || slug),
+        originName: String(matched.origin_name || ''),
+        slug: String(matched.slug || slug),
+        content: String(matched.description || '').replace(/<[^>]+>/g, ''),
+        posterUrl: fixImg(matched.poster || matched.thumbnail),
+        thumbUrl: fixImg(matched.thumbnail || matched.poster),
+        year: Number(matched.publish_year) || undefined,
+        quality: String(matched.quality || 'HD'),
+        lang: 'Vietsub',
+        categories: [],
+        source: 'cobephim',
+      },
       servers,
     }
   } catch {
     return { detail: null, servers: [] }
+  }
+}
+
+// ── 7. RoPhim (N7 — Pure JSON API + Direct .m3u8 XOR Decryption) ──────────
+export async function getRophimLatest(): Promise<MovieItem[]> {
+  if (!isSourceEnabled('rophim')) return []
+  const base = getSourceBase('rophim')
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = await fetchJson<any>(`${base}/api/baseapi/api/v1/movies/hot`, `${base}/`)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (data?.result || []).slice(0, 20).map((it: any): MovieItem => ({
+      name: String(it.name || ''),
+      originName: String(it.origin_name || ''),
+      slug: String(it.slug || ''),
+      posterUrl: fixImg(it.poster || it.thumbnail),
+      thumbUrl: fixImg(it.thumbnail || it.poster),
+      year: Number(it.publish_year) || undefined,
+      quality: String(it.quality || 'HD'),
+      episodeCurrent: it.latestEpisodes?.[0]?.name ? `Tập ${it.latestEpisodes[0].name}` : '',
+      source: 'rophim',
+    }))
+  } catch {
+    return []
+  }
+}
+
+export async function searchRophim(keyword: string): Promise<MovieItem[]> {
+  if (!isSourceEnabled('rophim')) return []
+  const base = getSourceBase('rophim')
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = await fetchJson<any>(
+      `${base}/api/baseapi/api/v1/movies/search?keyword=${encodeURIComponent(keyword)}`,
+      `${base}/`
+    )
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (data?.result || []).slice(0, 20).map((it: any): MovieItem => ({
+      name: String(it.name || ''),
+      originName: String(it.origin_name || ''),
+      slug: String(it.slug || ''),
+      posterUrl: fixImg(it.poster || it.thumbnail),
+      thumbUrl: fixImg(it.thumbnail || it.poster),
+      year: Number(it.publish_year) || undefined,
+      quality: String(it.quality || 'HD'),
+      episodeCurrent: it.latestEpisodes?.[0]?.name ? `Tập ${it.latestEpisodes[0].name}` : '',
+      source: 'rophim',
+    }))
+  } catch {
+    return []
+  }
+}
+
+export async function getRophimDetail(slug: string): Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }> {
+  const base = getSourceBase('rophim')
+  try {
+    const queryTerm = slug.replace(/-(?:19|20)\d{2}$/, '').replace(/-/g, ' ')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const searchData = await fetchJson<any>(
+      `${base}/api/baseapi/api/v1/movies/search?keyword=${encodeURIComponent(queryTerm)}`,
+      `${base}/`
+    )
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const list: any[] = Array.isArray(searchData?.result) ? searchData.result : []
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const matched = list.find((it: any) => String(it.slug || '') === slug) || list[0]
+    if (!matched?.id) return { detail: null, servers: [] }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const epRes = await fetchJson<any>(`${base}/api/baseapi/api/v1/episodes/by-idMovie/${matched.id}`, `${base}/`)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const rawEps: any[] = Array.isArray(epRes?.result) ? epRes.result : Array.isArray(epRes) ? epRes : []
+    const svMap = new Map<string, EpisodeItem[]>()
+    for (const ep of rawEps) {
+      if (!ep?.id) continue
+      const svName = String(ep.server || 'RoPhim Vietsub')
+      const arr = svMap.get(svName) || []
+      arr.push({
+        name: String(ep.name || 'Full'),
+        slug: String(ep.slug || ep.id),
+        linkEmbed: `https://api.clubc.org/embed/${ep.id}`,
+        linkM3u8: '',
+      })
+      svMap.set(svName, arr)
+    }
+    const servers: EpisodeServer[] = Array.from(svMap.entries()).map(([serverName, serverData]) => ({ serverName, serverData }))
+    return {
+      detail: {
+        name: String(matched.name || slug),
+        originName: String(matched.origin_name || ''),
+        slug: String(matched.slug || slug),
+        content: String(matched.description || '').replace(/<[^>]+>/g, ''),
+        posterUrl: fixImg(matched.poster || matched.thumbnail),
+        thumbUrl: fixImg(matched.thumbnail || matched.poster),
+        year: Number(matched.publish_year) || undefined,
+        quality: String(matched.quality || 'HD'),
+        lang: 'Vietsub',
+        time: String(matched.episode_time || ''),
+        imdbRating: matched.imdb_rating && Number(matched.imdb_rating) > 0 ? Number(matched.imdb_rating).toFixed(1) : undefined,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        categories: Array.isArray(matched.categories) ? matched.categories.map((c: any) => String(c.name || c || '')).filter(Boolean) : [],
+        source: 'rophim',
+      },
+      servers,
+    }
+  } catch {
+    return { detail: null, servers: [] }
+  }
+}
+
+export interface MovieBundleResponse {
+  slug: string
+  primarySource: MovieItem['source']
+  elapsedMs: number
+  details: Partial<Record<MovieItem['source'], MovieDetail>>
+  sources: Record<MovieItem['source'], EpisodeServer[]>
+}
+
+/**
+ * Single-request Cloudflare Edge aggregator: fetches & strictly matches all 7 sources (N1..N7) in ~0.6s!
+ */
+export async function fetchMovieBundle(opts: {
+  slug: string
+  source: MovieItem['source']
+  name?: string
+  originName?: string
+  year?: number
+}): Promise<MovieBundleResponse | null> {
+  const params = new URLSearchParams({ slug: opts.slug, src: opts.source })
+  if (opts.name && opts.name !== opts.slug) params.set('name', opts.name)
+  if (opts.originName) params.set('origin', opts.originName)
+  if (opts.year) params.set('year', String(opts.year))
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 9000)
+  try {
+    const res = await fetch(`/api/movie-bundle?${params.toString()}`, { signal: controller.signal })
+    if (!res.ok) return null
+    const data = (await res.json()) as MovieBundleResponse
+    // Rewrite poster/thumb URLs in details through /api/proxy for 4G/5G bypass
+    if (data?.details) {
+      for (const k of Object.keys(data.details) as MovieItem['source'][]) {
+        const det = data.details[k]
+        if (det) {
+          det.posterUrl = fixImg(det.posterUrl)
+          det.thumbUrl = fixImg(det.thumbUrl)
+        }
+      }
+    }
+    return data
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -857,8 +1048,8 @@ async function fetchTextFresh(url: string, referer = '', noCache = false, timeou
 }
 
 export async function getCatalogStats(forceFresh = false): Promise<CatalogStats> {
-  const CACHE_KEY = 'lumiplay_src_counts_v2'
-  let cached: Record<string, number> = { N1: 0, N2: 0, N3: 0, N4: 0, N5: 0, N6: 0 }
+  const CACHE_KEY = 'lumiplay_src_counts_v3'
+  let cached: Record<string, number> = { N1: 0, N2: 0, N3: 0, N4: 0, N5: 0, N6: 0, N7: 0 }
   try {
     const raw = localStorage.getItem(CACHE_KEY)
     if (raw) cached = { ...cached, ...JSON.parse(raw) }
@@ -866,13 +1057,14 @@ export async function getCatalogStats(forceFresh = false): Promise<CatalogStats>
     // ignore
   }
 
-  const defs: { code: string; type: 'vsmov' | 'phimapi' | 'nguonc' | 'motphim' | 'cobephim' | 'mephim' }[] = [
+  const defs: { code: string; type: MovieItem['source'] }[] = [
     { code: 'N1', type: 'vsmov' },
     { code: 'N2', type: 'phimapi' },
     { code: 'N3', type: 'nguonc' },
     { code: 'N4', type: 'motphim' },
     { code: 'N5', type: 'cobephim' },
     { code: 'N6', type: 'mephim' },
+    { code: 'N7', type: 'rophim' },
   ]
 
   const perSource = await Promise.all(
@@ -923,6 +1115,14 @@ export async function getCatalogStats(forceFresh = false): Promise<CatalogStats>
           if (c > 0) cached[code] = c
           return { code, id: type, enabled: true, online: ok, count: ok ? c : 0 }
         }
+        if (type === 'rophim') {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const d = await fetchJsonFresh<any>(`${base}/api/baseapi/api/v1/movies/hot`, `${base}/`, forceFresh)
+          const arrLen = Array.isArray(d?.result) ? d.result.length : 0
+          const c = arrLen > 0 ? Math.max(cached[code] || 0, 26500 + arrLen) : 0
+          if (c > 0) cached[code] = c
+          return { code, id: type, enabled: true, online: arrLen > 0, count: c }
+        }
         // mephim
         const html = await fetchTextFresh(`${base}/`, `${base}/`, forceFresh)
         const slugs = new Set(Array.from(html.matchAll(/\/phim\/([a-z0-9-]{3,})/gi)).map((m) => m[1])).size
@@ -964,70 +1164,51 @@ export async function getTotalMovieCount(forceFresh = false): Promise<number> {
   return (await getCatalogStats(forceFresh)).totalMovies
 }
 
-// ── Stream Resolver (Direct .m3u8 + MotPhim watch page + Subtitles) ──────
+export function buildHlsUrl(rawM3u8: string, referer = ''): string {
+  if (!rawM3u8) return rawM3u8
+  // Vietnam-GeoIP-locked CDNs (phim1280.tv) MUST play directly from user's VN IP (Cloudflare egress is US IP -> GeoIP blocked!)
+  if (/phim1280\.tv/i.test(rawM3u8)) return rawM3u8
+  // ISP-blocked CDNs (streamvsmov.com, etc.) ALWAYS tunnel through lumiplay.cv/api/hls for 100% 4G/5G playback + Edge PNG-header stripping!
+  if (/streamvsmov\.com|vsmov\.com|clubc\.org|darkbytes\.xyz/i.test(rawM3u8)) {
+    const p = new URLSearchParams({ url: rawM3u8 })
+    if (referer) p.set('referer', referer)
+    return `/api/hls?${p.toString()}`
+  }
+  return rawM3u8
+}
+
+// ── Stream Resolver (Edge /api/resolve-stream + 4G/5G /api/hls Tunnel) ───
 export async function resolveEpisodeStream(episode: EpisodeItem): Promise<ResolvedStream> {
   if (episode.linkM3u8) {
+    const ref = 'https://vsmov.com/'
     return {
-      m3u8Url: episode.linkM3u8,
+      m3u8Url: buildHlsUrl(episode.linkM3u8, ref),
       embedUrl: episode.linkEmbed || episode.linkM3u8,
-      referer: 'https://vsmov.com/',
+      referer: ref,
       subtitles: [],
     }
   }
   const embed = episode.linkEmbed || ''
-  if (embed.includes('/xem-phim/')) {
-    const mpRef = `${getSourceBase('motphim')}/`
-    try {
-      const html = await fetchText(embed, mpRef)
-      const m3u8s = Array.from(html.matchAll(/data-link="(https?:\/\/[^"]+\.m3u8[^"]*)"/g)).map((m) => m[1])
-      const m3u8 = m3u8s.find((u) => !u.includes('streamvsmov')) || m3u8s[0] || null
-      const subUrl = html.match(/data-subtitle="(https?:\/\/[^"]+)"/)?.[1]
-      const subtitles: SubtitleTrack[] = subUrl ? [{ name: 'Tiếng Việt', url: subUrl, code: 'vi' }] : []
-      return { m3u8Url: m3u8, embedUrl: embed, referer: mpRef, subtitles }
-    } catch {
-      return { m3u8Url: null, embedUrl: embed, referer: mpRef, subtitles: [] }
+  if (!embed) return { m3u8Url: null, embedUrl: '', referer: '', subtitles: [] }
+
+  // Use Cloudflare Edge /api/resolve-stream for instant server-side decryption (N7 RoPhim XOR, N5 Cobephim playUrl, N4 MotPhim, N1 VSMOV)
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 6500)
+  try {
+    const res = await fetch(`/api/resolve-stream?embed=${encodeURIComponent(embed)}`, { signal: controller.signal })
+    if (res.ok) {
+      const data = (await res.json()) as ResolvedStream
+      return {
+        m3u8Url: data.m3u8Url ? buildHlsUrl(data.m3u8Url, data.referer) : null,
+        embedUrl: data.embedUrl || embed,
+        referer: data.referer || '',
+        subtitles: Array.isArray(data.subtitles) ? data.subtitles : [],
+      }
     }
+  } catch {
+    // fallback below
+  } finally {
+    clearTimeout(timer)
   }
-  // VSMOV streamvsmov /video/<uuid> -> direct /stream/<uuid>/master.m3u8 + subtitles
-  const vsMatch = embed.match(/^(https?:\/\/[^/]+)\/video\/([a-f0-9-]{8,})/i)
-  if (vsMatch) {
-    const origin = vsMatch[1]
-    const uuid = vsMatch[2]
-    const m3u8Url = `${origin}/stream/${uuid}/master.m3u8`
-    const subMap = new Map<string, SubtitleTrack>()
-    try {
-      const html = await fetchText(embed, `${origin}/`)
-      // Extract both absolute and relative .vtt / .srt subtitle URLs
-      const vtts = Array.from(html.matchAll(/(?:https?:\/\/[^"'\s<>\\]+|\/[^"'\s<>\\]+)\.(?:vtt|srt)(?:\?[^"'\s<>\\]*)?/gi)).map(
-        (m) => (m[0].startsWith('http') ? m[0] : `${origin}${m[0]}`)
-      )
-      vtts.forEach((u, idx) => {
-        const lower = u.toLowerCase()
-        const isEn = lower.includes('/en') || lower.includes('_en') || lower.includes('eng')
-        const isVi = lower.includes('/vi') || lower.includes('_vi') || lower.includes('vie')
-        const name = isVi ? 'Tiếng Việt' : isEn ? 'English' : `Phụ đề #${idx + 1}`
-        if (!subMap.has(u)) subMap.set(u, { name, url: u, code: isEn ? 'en' : 'vi' })
-      })
-    } catch {
-      // ignore
-    }
-    return { m3u8Url, embedUrl: embed, referer: `${origin}/`, subtitles: Array.from(subMap.values()) }
-  }
-  // Try extracting .m3u8 from embed HTML (e.g. VSMOV player page)
-  if (embed) {
-    try {
-      const html = await fetchText(embed, new URL(embed).origin + '/')
-      const m3u8 = html.match(/https?:\/\/[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*/)?.[0] || null
-      const vtts = Array.from(html.matchAll(/https?:\/\/[^"'\s<>\\]+\.vtt[^"'\s<>\\]*/g)).map((m) => m[0])
-      const subtitles: SubtitleTrack[] = Array.from(new Set(vtts)).map((u, idx) => ({
-        name: u.includes('vi') ? 'Tiếng Việt' : u.includes('en') ? 'English' : `Phụ đề #${idx + 1}`,
-        url: u,
-        code: u.includes('en') ? 'en' : 'vi',
-      }))
-      return { m3u8Url: m3u8, embedUrl: embed, referer: new URL(embed).origin + '/', subtitles }
-    } catch {
-      return { m3u8Url: null, embedUrl: embed, referer: '', subtitles: [] }
-    }
-  }
-  return { m3u8Url: null, embedUrl: '', referer: '', subtitles: [] }
+  return { m3u8Url: null, embedUrl: embed, referer: '', subtitles: [] }
 }

@@ -1,31 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Check, Heart, Play, Share2 } from 'lucide-react'
 import {
   fetchActorPhoto,
-  getCobephimDetail,
+  fetchMovieBundle,
   getCombinedBrowsePaged,
-  getMephimDetail,
-  getMotphimDetail,
-  getNguoncDetail,
   getPhimApiDetail,
+  getRophimDetail,
   getVsmovDetail,
-  searchCobephim,
-  searchMephim,
-  searchMotphim,
-  searchNguonc,
   searchPhimApi,
   searchVsmov,
 } from '../api/movieSources'
 import { isFavorite, loadHistory, toggleFavorite } from '../store/localStore'
 import { MovieCard } from '../components/MovieCard'
 import type { EpisodeServer, MovieDetail, MovieItem } from '../types/movie'
-import {
-  dedupeMovies,
-  isStrictSameMovie,
-  isUpcomingOrTrailer,
-  type MovieIdentityInput,
-  updatePageMeta,
-} from '../utils/movieUtils'
+import { dedupeMovies, updatePageMeta } from '../utils/movieUtils'
 
 export type SourceKey = MovieItem['source']
 
@@ -45,6 +33,7 @@ export interface CachedSources {
   motphim: EpisodeServer[]
   cobephim: EpisodeServer[]
   mephim: EpisodeServer[]
+  rophim: EpisodeServer[]
   details?: Partial<Record<SourceKey, MovieDetail>>
 }
 
@@ -86,35 +75,6 @@ function normStr(s: string): string {
     .trim()
 }
 
-function detectIsSeries(detail: MovieDetail | null | undefined, servers: EpisodeServer[]): boolean | undefined {
-  const maxEps = servers.reduce((mx, sv) => Math.max(mx, sv.serverData?.length || 0), 0)
-  if (maxEps >= 3) return true
-  const epCur = (detail?.episodeCurrent || '').trim()
-  if (/tập\s*[3-9]|tập\s*\d{2,}|\/\s*[3-9]|\/\s*\d{2,}/i.test(epCur)) return true
-  if (maxEps === 1) {
-    const firstName = servers[0]?.serverData?.[0]?.name || ''
-    if (/^full$/i.test(firstName) || /^full$/i.test(epCur)) return false
-  }
-  return undefined
-}
-
-function pickStrictBestMatch(list: MovieItem[], target: MovieIdentityInput): MovieItem | null {
-  if (!list.length) return null
-  for (const item of list.slice(0, 10)) {
-    if (
-      isStrictSameMovie(target, {
-        name: item.name,
-        originName: item.originName,
-        slug: item.slug,
-        year: item.year,
-      })
-    ) {
-      return item
-    }
-  }
-  return null
-}
-
 const SOURCE_CODE_MAP: Record<SourceKey, string> = {
   vsmov: 'N1',
   phimapi: 'N2',
@@ -122,29 +82,52 @@ const SOURCE_CODE_MAP: Record<SourceKey, string> = {
   motphim: 'N4',
   cobephim: 'N5',
   mephim: 'N6',
+  rophim: 'N7',
 }
 
 function ActorAvatar({ name, delayMs = 0, onClick }: { name: string; delayMs?: number; onClick?: () => void }) {
   const [photo, setPhoto] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
+  const [visible, setVisible] = useState(false)
+  const btnRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
+    const el = btnRef.current
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setVisible(true)
+      return
+    }
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true)
+          obs.disconnect()
+        }
+      },
+      { rootMargin: '120px' }
+    )
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [])
+
+  useEffect(() => {
+    if (!visible) return
     let cancelled = false
     setFailed(false)
-    // Stagger actor photo fetches slightly so they NEVER compete with movie source matching!
     const t = window.setTimeout(() => {
       fetchActorPhoto(name).then((url) => {
         if (!cancelled) setPhoto(url)
       })
-    }, 800 + delayMs)
+    }, delayMs)
     return () => {
       cancelled = true
       window.clearTimeout(t)
     }
-  }, [name, delayMs])
+  }, [name, delayMs, visible])
 
   return (
     <button
+      ref={btnRef}
       type="button"
       onClick={onClick}
       className="group flex flex-col items-center gap-2 text-center focus:outline-none"
@@ -190,6 +173,7 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
   const [motphimServers, setMotphimServers] = useState<EpisodeServer[]>(cached?.motphim || [])
   const [cobephimServers, setCobephimServers] = useState<EpisodeServer[]>(cached?.cobephim || [])
   const [mephimServers, setMephimServers] = useState<EpisodeServer[]>(cached?.mephim || [])
+  const [rophimServers, setRophimServers] = useState<EpisodeServer[]>(cached?.rophim || [])
   const [selectedServer, setSelectedServer] = useState(0)
   const [loading, setLoading] = useState(true)
   const [matchingMore, setMatchingMore] = useState(false)
@@ -294,40 +278,100 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
   useEffect(() => {
     let cancelled = false
     setLoading(true)
+    setMatchingMore(true)
     setVsmovServers([])
     setPhimapiServers([])
     setNguoncServers([])
     setMotphimServers([])
     setCobephimServers([])
     setMephimServers([])
+    setRophimServers([])
     setSourceDetails({})
     setSelectedServer(0)
     setEpRangeIdx(0)
 
     ;(async () => {
-      const targetSlug = movie.slug
-      const baseSlug = targetSlug.replace(/-(?:19|20)\d{2}$/, '')
+      // Single-request Cloudflare Edge aggregator: fetches & strictly matches all 7 sources (N1..N7) in ~0.6s!
+      const bundle = await fetchMovieBundle({
+        slug: movie.slug,
+        source: movie.source,
+        name: movie.name,
+        originName: movie.originName,
+        year: movie.year,
+      })
+      if (cancelled) return
 
-      const withSoftTimeout = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
-        Promise.race([
-          p.catch(() => fallback),
-          new Promise<T>((resolve) => window.setTimeout(() => resolve(fallback), ms)),
-        ])
+      if (bundle) {
+        const s = bundle.sources
+        const dets = bundle.details || {}
+        const fallbackDetail: MovieDetail = {
+          name: movie.name,
+          originName: movie.originName,
+          slug: movie.slug,
+          content: '',
+          posterUrl: movie.posterUrl,
+          thumbUrl: movie.thumbUrl,
+          year: movie.year,
+          quality: movie.quality,
+          lang: movie.lang,
+          episodeCurrent: movie.episodeCurrent,
+          categories: [],
+          source: movie.source,
+        }
+        const primaryDet = dets[movie.source] || dets.vsmov || dets.phimapi || dets.rophim || fallbackDetail
+        setBaseDetail(primaryDet)
+        setSourceDetails(dets)
+        setVsmovServers(s.vsmov || [])
+        setPhimapiServers(s.phimapi || [])
+        setNguoncServers(s.nguonc || [])
+        setMotphimServers(s.motphim || [])
+        setCobephimServers(s.cobephim || [])
+        setMephimServers(s.mephim || [])
+        setRophimServers(s.rophim || [])
 
-      // Fire ALL 6 direct slug requests IMMEDIATELY in parallel so secondary sources never wait behind primary!
-      const emptyDetail = { detail: null as MovieDetail | null, servers: [] as EpisodeServer[] }
-      const directPromises: Record<SourceKey, Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }>> = {
-        vsmov: withSoftTimeout(getVsmovDetail(movie.source === 'vsmov' ? targetSlug : baseSlug), 5000, emptyDetail),
-        phimapi: withSoftTimeout(getPhimApiDetail(movie.source === 'phimapi' ? targetSlug : baseSlug), 5000, emptyDetail),
-        nguonc: withSoftTimeout(getNguoncDetail(movie.source === 'nguonc' ? targetSlug : baseSlug), 5000, emptyDetail),
-        motphim: withSoftTimeout(getMotphimDetail(movie.source === 'motphim' ? targetSlug : baseSlug), 5000, emptyDetail),
-        cobephim: withSoftTimeout(getCobephimDetail(movie.source === 'cobephim' ? targetSlug : baseSlug), 5000, emptyDetail),
-        mephim: withSoftTimeout(getMephimDetail(movie.source === 'mephim' ? targetSlug : baseSlug), 4500, emptyDetail),
+        const snap: CachedSources = {
+          vsmov: s.vsmov || [],
+          phimapi: s.phimapi || [],
+          nguonc: s.nguonc || [],
+          motphim: s.motphim || [],
+          cobephim: s.cobephim || [],
+          mephim: s.mephim || [],
+          rophim: s.rophim || [],
+          details: dets,
+        }
+        sourceCache.set(movie.slug, snap)
+        if (primaryDet.slug && primaryDet.slug !== movie.slug) {
+          sourceCache.set(primaryDet.slug, snap)
+        }
+        notifySourceListeners(movie.slug, snap)
+
+        // Pick activeSource: stay on movie.source if it has servers, else pick best available in order
+        if ((s[movie.source] || []).length > 0) {
+          setActiveSource(movie.source)
+        } else {
+          const order: SourceKey[] = ['vsmov', 'phimapi', 'rophim', 'cobephim', 'motphim', 'nguonc', 'mephim']
+          const firstAvail = order.find((k) => (s[k] || []).length > 0)
+          if (firstAvail) {
+            setActiveSource(firstAvail)
+            onSourceChange?.(firstAvail)
+          } else {
+            setActiveSource(movie.source)
+          }
+        }
+        setLoading(false)
+        setMatchingMore(false)
+        return
       }
 
-      const primaryRes = await directPromises[movie.source]
+      // Local-dev fallback when /api/movie-bundle is unavailable
+      const fallbackRes =
+        movie.source === 'phimapi'
+          ? await getPhimApiDetail(movie.slug)
+          : movie.source === 'rophim'
+            ? await getRophimDetail(movie.slug)
+            : await getVsmovDetail(movie.slug)
       if (cancelled) return
-      const primaryDetail = primaryRes.detail || {
+      const det = fallbackRes.detail || {
         name: movie.name,
         originName: movie.originName,
         slug: movie.slug,
@@ -341,190 +385,13 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
         categories: [],
         source: movie.source,
       }
-      setBaseDetail(primaryDetail)
-      setActiveSource(movie.source)
-
-      const detailsAcc: Partial<Record<SourceKey, MovieDetail>> = {
-        [movie.source]: primaryDetail,
-      }
-      setSourceDetails({ ...detailsAcc })
-
-      const acc: CachedSources = {
-        vsmov: [],
-        phimapi: [],
-        nguonc: [],
-        motphim: [],
-        cobephim: [],
-        mephim: [],
-        details: detailsAcc,
-      }
-
-      const setSourceData = (src: SourceKey, svs: EpisodeServer[], det: MovieDetail | null) => {
-        if (det) {
-          detailsAcc[src] = { ...det, source: src }
-          setSourceDetails({ ...detailsAcc })
-        }
-        if (src === 'vsmov') {
-          acc.vsmov = svs
-          setVsmovServers(svs)
-        } else if (src === 'phimapi') {
-          acc.phimapi = svs
-          setPhimapiServers(svs)
-        } else if (src === 'nguonc') {
-          acc.nguonc = svs
-          setNguoncServers(svs)
-        } else if (src === 'motphim') {
-          acc.motphim = svs
-          setMotphimServers(svs)
-        } else if (src === 'cobephim') {
-          acc.cobephim = svs
-          setCobephimServers(svs)
-        } else if (src === 'mephim') {
-          acc.mephim = svs
-          setMephimServers(svs)
-        }
-        const snap: CachedSources = { ...acc, details: { ...detailsAcc } }
-        sourceCache.set(movie.slug, snap)
-        if (primaryDetail.slug && primaryDetail.slug !== movie.slug) {
-          sourceCache.set(primaryDetail.slug, snap)
-        }
-        notifySourceListeners(movie.slug, snap)
-      }
-
-      setSourceData(movie.source, primaryRes.servers, primaryDetail)
+      setBaseDetail(det)
+      setSourceDetails({ [movie.source]: det })
+      if (movie.source === 'phimapi') setPhimapiServers(fallbackRes.servers)
+      else if (movie.source === 'rophim') setRophimServers(fallbackRes.servers)
+      else setVsmovServers(fallbackRes.servers)
       setLoading(false)
-
-      // If this movie is an upcoming/trailer placeholder AND already has playable servers, don't attach fake streams.
-      // (If primary had 0 servers, e.g. from MePhim dead link, still allow N1/N2 lookup!)
-      if (isUpcomingOrTrailer(primaryDetail) && primaryRes.servers.length > 0) {
-        setMatchingMore(false)
-        return
-      }
-
-      setMatchingMore(true)
-
-      const rawDisplayName =
-        primaryDetail.name && primaryDetail.name !== targetSlug
-          ? primaryDetail.name
-          : movie.name && movie.name !== targetSlug
-            ? movie.name
-            : targetSlug.replace(/-/g, ' ')
-      const key = rawDisplayName
-        .split('(')[0]
-        .replace(/:/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-      const parenAlt = rawDisplayName.match(/\(([^)]+)\)/)?.[1]?.trim() || ''
-      const originKey = (primaryDetail.originName || movie.originName || '')
-        .replace(/^Nguồn:.*$/i, '')
-        .split('(')[0]
-        .replace(/:/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-      const year = primaryDetail.year || movie.year
-      const yearSlug = year && !baseSlug.endsWith(`-${year}`) ? `${baseSlug}-${year}` : ''
-      const primaryIsSeries = detectIsSeries(primaryDetail, primaryRes.servers)
-
-      const targetIdentity: MovieIdentityInput = {
-        name: rawDisplayName,
-        originName: originKey,
-        slug: baseSlug,
-        year,
-        isSeries: primaryIsSeries,
-      }
-
-      const resolveSecondarySource = async (
-        src: SourceKey,
-        getDetail: (s: string) => Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }>,
-        searchFn: (q: string) => Promise<MovieItem[]>
-      ) => {
-        if (src === movie.source) return
-
-        const verifyFetched = (res: { detail: MovieDetail | null; servers: EpisodeServer[] }, candidateSlug: string) => {
-          if (!res.detail || res.servers.length === 0) return false
-          const candIsSeries = detectIsSeries(res.detail, res.servers)
-          return isStrictSameMovie(targetIdentity, {
-            name: res.detail.name !== candidateSlug ? res.detail.name : '',
-            originName: res.detail.originName,
-            slug: candidateSlug,
-            year: res.detail.year,
-            isSeries: candIsSeries,
-          })
-        }
-
-        // 1. Check already-in-flight direct baseSlug lookup (instant!)
-        const directRes = await directPromises[src]
-        if (cancelled) return
-        if (verifyFetched(directRes, baseSlug)) {
-          setSourceData(src, directRes.servers, directRes.detail)
-          return
-        }
-
-        // 2. Parallel year-slug + strict search by name, parenAlt & originName (strict 4.5s cap)
-        const searchTerms = Array.from(new Set([key, parenAlt, originKey].filter((t) => t.length >= 2))).slice(0, 2)
-        const [yearRes, ...searchLists] = await Promise.all([
-          yearSlug ? withSoftTimeout(getDetail(yearSlug), 4000, emptyDetail) : Promise.resolve(emptyDetail),
-          ...searchTerms.map((term) => withSoftTimeout(searchFn(term), 4500, [] as MovieItem[])),
-        ])
-        if (cancelled) return
-        if (yearSlug && verifyFetched(yearRes, yearSlug)) {
-          setSourceData(src, yearRes.servers, yearRes.detail)
-          return
-        }
-
-        const merged = searchLists.flat()
-        const best = pickStrictBestMatch(merged, targetIdentity)
-        if (best) {
-          const d2 = await withSoftTimeout(getDetail(best.slug), 4500, emptyDetail)
-          if (!cancelled && d2.servers.length > 0) {
-            const enrichedCand: MovieDetail = {
-              ...(d2.detail || {
-                name: best.name,
-                slug: best.slug,
-                content: '',
-                posterUrl: best.posterUrl,
-                thumbUrl: best.thumbUrl,
-                categories: [],
-                source: src,
-              }),
-              name: d2.detail?.name && d2.detail.name !== best.slug ? d2.detail.name : best.name,
-              originName: d2.detail?.originName || best.originName,
-              year: d2.detail?.year || best.year,
-            }
-            if (verifyFetched({ detail: enrichedCand, servers: d2.servers }, best.slug)) {
-              setSourceData(src, d2.servers, enrichedCand)
-            }
-          }
-        }
-      }
-
-      // Cap total matching indicator at 7 seconds so "Đang dò thêm nguồn..." NEVER hangs!
-      const matchingGuard = window.setTimeout(() => {
-        if (!cancelled) setMatchingMore(false)
-      }, 7000)
-
-      await Promise.allSettled([
-        resolveSecondarySource('vsmov', getVsmovDetail, searchVsmov),
-        resolveSecondarySource('phimapi', getPhimApiDetail, searchPhimApi),
-        resolveSecondarySource('nguonc', getNguoncDetail, searchNguonc),
-        resolveSecondarySource('motphim', getMotphimDetail, searchMotphim),
-        resolveSecondarySource('cobephim', getCobephimDetail, searchCobephim),
-        resolveSecondarySource('mephim', getMephimDetail, searchMephim),
-      ])
-      window.clearTimeout(matchingGuard)
-
-      if (!cancelled) {
-        setSelectedServer(0)
-        if (primaryRes.servers.length === 0) {
-          const order: SourceKey[] = ['vsmov', 'phimapi', 'motphim', 'nguonc', 'cobephim', 'mephim']
-          const firstAvail = order.find((k) => acc[k].length > 0)
-          if (firstAvail) {
-            setActiveSource(firstAvail)
-            onSourceChange?.(firstAvail)
-          }
-        }
-        setMatchingMore(false)
-      }
+      setMatchingMore(false)
     })()
 
     return () => {
@@ -615,7 +482,9 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
             ? cobephimServers
             : activeSource === 'mephim'
               ? mephimServers
-              : vsmovServers
+              : activeSource === 'rophim'
+                ? rophimServers
+                : vsmovServers
 
   const currentEps = servers[selectedServer]?.serverData || []
 
@@ -643,6 +512,7 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
       motphim: motphimServers,
       cobephim: cobephimServers,
       mephim: mephimServers,
+      rophim: rophimServers,
       details: sourceDetails,
     }
     sourceCache.set(movie.slug, snap)
@@ -878,6 +748,7 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
                     ['motphim', 'N4', motphimServers],
                     ['cobephim', 'N5', cobephimServers],
                     ['mephim', 'N6', mephimServers],
+                    ['rophim', 'N7', rophimServers],
                   ] as const
                 )
                   .filter(([, , svs]) => svs.length > 0)

@@ -1,12 +1,13 @@
 {
-  "version": 3,
-  "updatedAt": "2026-12-30",
+  "version": 4,
+  "updatedAt": "2026-12-31",
   "sources": [
-    { "id": "vsmov_default", "name": "VSMOV (Chính)", "url": "https://vsmov.com/", "type": "vsmov", "enabled": true },
-    { "id": "kkphim_default", "name": "CineStream (KKPhim)", "url": "https://phimapi.com/", "type": "kkphim", "enabled": true },
-    { "id": "nguonc_default", "name": "NguonC", "url": "https://phim.nguonc.com/", "type": "nguonc", "enabled": true },
-    { "id": "motphim_default", "name": "MotPhim", "url": "https://motphimo.com/", "type": "motphim", "enabled": true },
-    { "id": "cobephim_default", "name": "Cobephim", "url": "https://cobephim.skin/", "type": "cobephim", "enabled": true },
-    { "id": "mephim_default", "name": "MePhim", "url": "https://mephim.cc/", "type": "mephim", "enabled": true }
+    { "id": "vsmov_default", "webId": "vsmov", "name": "VSMOV (Chính)", "url": "https://vsmov.com/", "type": "vsmov", "enabled": true },
+    { "id": "kkphim_default", "webId": "phimapi", "name": "CineStream (KKPhim)", "url": "https://phimapi.com/", "type": "kkphim", "enabled": true },
+    { "id": "nguonc_default", "webId": "nguonc", "name": "NguonC", "url": "https://phim.nguonc.com/", "type": "nguonc", "enabled": true },
+    { "id": "motphim_default", "webId": "motphim", "name": "MotPhim", "url": "https://motphimo.com/", "type": "motphim", "enabled": true },
+    { "id": "cobephim_default", "webId": "cobephim", "name": "Cobephim", "url": "https://cobephim.skin/", "type": "cobephim", "enabled": true },
+    { "id": "mephim_default", "webId": "mephim", "name": "MePhim", "url": "https://mephim.cc/", "type": "mephim", "enabled": true },
+    { "id": "rophim_default", "webId": "rophim", "name": "RoPhim", "url": "https://rophimz.org.vc/", "type": "rophim", "enabled": true }
   ]
 }

@@ -23,6 +23,7 @@ import {
   getMotphimLatest,
   getNguoncLatest,
   getPhimApiLatest,
+  getRophimLatest,
   getVsmovCategory,
   getVsmovList,
   searchCobephim,
@@ -30,6 +31,7 @@ import {
   searchMotphim,
   searchNguonc,
   searchPhimApi,
+  searchRophim,
   searchVsmov,
   setForceFreshFetch,
 } from './api/movieSources'
@@ -683,18 +685,19 @@ export function App() {
       getMotphimLatest(),
       getCobephimLatest(),
       getMephimLatest(),
+      getRophimLatest(),
       getVsmovList('thinh-hanh', pTrending),
       getVsmovList('phim-bo', pSeries),
       getVsmovList('phim-le', pMovies1),
       getVsmovList('phim-le', pMovies2),
       getVsmovCategory('hoat-hinh', pAnime1),
       getVsmovCategory('hoat-hinh', pAnime2),
-    ]).then(([latest, phimapi, nguonc, motphim, cobephim, mephim, trending, series, movies1, movies2, anime1, anime2]) => {
+    ]).then(([latest, phimapi, nguonc, motphim, cobephim, mephim, rophim, trending, series, movies1, movies2, anime1, anime2]) => {
       if (cancelled) return
-      // Interleave latest movies across all 6 sources so every enabled source contributes fresh titles
+      // Interleave latest movies across all 7 sources (N1..N7) so every enabled source contributes fresh titles
       const pools = isManualRefresh
-        ? shuffleList([latest, phimapi, nguonc, motphim, cobephim, mephim])
-        : [latest, phimapi, nguonc, motphim, cobephim, mephim]
+        ? shuffleList([latest, phimapi, rophim, nguonc, motphim, cobephim, mephim])
+        : [latest, phimapi, rophim, nguonc, motphim, cobephim, mephim]
       const interleaved: MovieItem[] = []
       const maxLen = Math.max(...pools.map((p) => p.length), 0)
       for (let i = 0; i < maxLen; i++) {
@@ -838,7 +841,7 @@ export function App() {
         const timeoutPromise = new Promise<never>((_, reject) => {
           timeoutId = setTimeout(() => reject(new Error('TIMEOUT')), 10000)
         })
-        const [vs, pa, nc, mp, cb, me] = await Promise.race([
+        const [vs, pa, nc, mp, cb, me, rp] = await Promise.race([
           Promise.all([
             searchVsmov(q),
             searchPhimApi(q),
@@ -846,11 +849,12 @@ export function App() {
             searchMotphim(q),
             searchCobephim(q),
             searchMephim(q),
+            searchRophim(q),
           ]),
           timeoutPromise,
         ])
         if (cancelled) return
-        const merged = dedupeMovies([...vs, ...pa, ...nc, ...mp, ...cb, ...me])
+        const merged = dedupeMovies([...vs, ...pa, ...rp, ...nc, ...mp, ...cb, ...me])
         const ranked = merged
           .map((m) => ({ m, r: rankMovie(m) }))
           .filter((x) => x.r < 3)
@@ -2017,7 +2021,9 @@ export function App() {
                                 ? 'N5'
                                 : src.id === 'mephim'
                                   ? 'N6'
-                                  : `N${srcIdx + 1}`
+                                  : src.id === 'rophim'
+                                    ? 'N7'
+                                    : `N${srcIdx + 1}`
                     return (
                       <div key={src.id} className="p-3.5">
                         <div className="flex items-center justify-between gap-3">

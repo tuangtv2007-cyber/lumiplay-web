@@ -124,20 +124,24 @@ const SOURCE_CODE_MAP: Record<SourceKey, string> = {
   mephim: 'N6',
 }
 
-function ActorAvatar({ name, onClick }: { name: string; onClick?: () => void }) {
+function ActorAvatar({ name, delayMs = 0, onClick }: { name: string; delayMs?: number; onClick?: () => void }) {
   const [photo, setPhoto] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     setFailed(false)
-    fetchActorPhoto(name).then((url) => {
-      if (!cancelled) setPhoto(url)
-    })
+    // Stagger actor photo fetches slightly so they NEVER compete with movie source matching!
+    const t = window.setTimeout(() => {
+      fetchActorPhoto(name).then((url) => {
+        if (!cancelled) setPhoto(url)
+      })
+    }, 800 + delayMs)
     return () => {
       cancelled = true
+      window.clearTimeout(t)
     }
-  }, [name])
+  }, [name, delayMs])
 
   return (
     <button
@@ -304,20 +308,24 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
       const targetSlug = movie.slug
       const baseSlug = targetSlug.replace(/-(?:19|20)\d{2}$/, '')
 
-      const fetchBySource = (src: SourceKey, s: string) =>
-        src === 'phimapi'
-          ? getPhimApiDetail(s)
-          : src === 'nguonc'
-            ? getNguoncDetail(s)
-            : src === 'motphim'
-              ? getMotphimDetail(s)
-              : src === 'cobephim'
-                ? getCobephimDetail(s)
-                : src === 'mephim'
-                  ? getMephimDetail(s)
-                  : getVsmovDetail(s)
+      const withSoftTimeout = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
+        Promise.race([
+          p.catch(() => fallback),
+          new Promise<T>((resolve) => window.setTimeout(() => resolve(fallback), ms)),
+        ])
 
-      const primaryRes = await fetchBySource(movie.source, targetSlug)
+      // Fire ALL 6 direct slug requests IMMEDIATELY in parallel so secondary sources never wait behind primary!
+      const emptyDetail = { detail: null as MovieDetail | null, servers: [] as EpisodeServer[] }
+      const directPromises: Record<SourceKey, Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }>> = {
+        vsmov: withSoftTimeout(getVsmovDetail(movie.source === 'vsmov' ? targetSlug : baseSlug), 5000, emptyDetail),
+        phimapi: withSoftTimeout(getPhimApiDetail(movie.source === 'phimapi' ? targetSlug : baseSlug), 5000, emptyDetail),
+        nguonc: withSoftTimeout(getNguoncDetail(movie.source === 'nguonc' ? targetSlug : baseSlug), 5000, emptyDetail),
+        motphim: withSoftTimeout(getMotphimDetail(movie.source === 'motphim' ? targetSlug : baseSlug), 5000, emptyDetail),
+        cobephim: withSoftTimeout(getCobephimDetail(movie.source === 'cobephim' ? targetSlug : baseSlug), 5000, emptyDetail),
+        mephim: withSoftTimeout(getMephimDetail(movie.source === 'mephim' ? targetSlug : baseSlug), 4500, emptyDetail),
+      }
+
+      const primaryRes = await directPromises[movie.source]
       if (cancelled) return
       const primaryDetail = primaryRes.detail || {
         name: movie.name,
@@ -386,19 +394,27 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
       setSourceData(movie.source, primaryRes.servers, primaryDetail)
       setLoading(false)
 
-      // If this movie is an upcoming/trailer placeholder, DO NOT attach cross-source streams that could be fake!
-      if (isUpcomingOrTrailer(primaryDetail)) {
+      // If this movie is an upcoming/trailer placeholder AND already has playable servers, don't attach fake streams.
+      // (If primary had 0 servers, e.g. from MePhim dead link, still allow N1/N2 lookup!)
+      if (isUpcomingOrTrailer(primaryDetail) && primaryRes.servers.length > 0) {
         setMatchingMore(false)
         return
       }
 
       setMatchingMore(true)
 
-      const key = (primaryDetail.name || movie.name)
+      const rawDisplayName =
+        primaryDetail.name && primaryDetail.name !== targetSlug
+          ? primaryDetail.name
+          : movie.name && movie.name !== targetSlug
+            ? movie.name
+            : targetSlug.replace(/-/g, ' ')
+      const key = rawDisplayName
         .split('(')[0]
         .replace(/:/g, ' ')
         .replace(/\s+/g, ' ')
         .trim()
+      const parenAlt = rawDisplayName.match(/\(([^)]+)\)/)?.[1]?.trim() || ''
       const originKey = (primaryDetail.originName || movie.originName || '')
         .replace(/^Nguồn:.*$/i, '')
         .split('(')[0]
@@ -410,7 +426,7 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
       const primaryIsSeries = detectIsSeries(primaryDetail, primaryRes.servers)
 
       const targetIdentity: MovieIdentityInput = {
-        name: primaryDetail.name || movie.name,
+        name: rawDisplayName,
         originName: originKey,
         slug: baseSlug,
         year,
@@ -426,7 +442,6 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
 
         const verifyFetched = (res: { detail: MovieDetail | null; servers: EpisodeServer[] }, candidateSlug: string) => {
           if (!res.detail || res.servers.length === 0) return false
-          // MePhim detail only sets name=slug, so pass slug as well
           const candIsSeries = detectIsSeries(res.detail, res.servers)
           return isStrictSameMovie(targetIdentity, {
             name: res.detail.name !== candidateSlug ? res.detail.name : '',
@@ -437,24 +452,19 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
           })
         }
 
-        // 1. Direct baseSlug lookup (MUST pass strict identity check!)
-        const directRes = await getDetail(baseSlug).catch(() => ({ detail: null, servers: [] as EpisodeServer[] }))
+        // 1. Check already-in-flight direct baseSlug lookup (instant!)
+        const directRes = await directPromises[src]
         if (cancelled) return
         if (verifyFetched(directRes, baseSlug)) {
           setSourceData(src, directRes.servers, directRes.detail)
           return
         }
 
-        // 2. Parallel year-slug + strict search by name & originName
-        const tries: Promise<MovieItem[]>[] = []
-        if (key) tries.push(searchFn(key))
-        if (originKey && normStr(originKey) !== normStr(key)) tries.push(searchFn(originKey))
-
+        // 2. Parallel year-slug + strict search by name, parenAlt & originName (strict 4.5s cap)
+        const searchTerms = Array.from(new Set([key, parenAlt, originKey].filter((t) => t.length >= 2))).slice(0, 2)
         const [yearRes, ...searchLists] = await Promise.all([
-          yearSlug
-            ? getDetail(yearSlug).catch(() => ({ detail: null, servers: [] as EpisodeServer[] }))
-            : Promise.resolve({ detail: null, servers: [] as EpisodeServer[] }),
-          ...tries.map((p) => p.catch(() => [] as MovieItem[])),
+          yearSlug ? withSoftTimeout(getDetail(yearSlug), 4000, emptyDetail) : Promise.resolve(emptyDetail),
+          ...searchTerms.map((term) => withSoftTimeout(searchFn(term), 4500, [] as MovieItem[])),
         ])
         if (cancelled) return
         if (yearSlug && verifyFetched(yearRes, yearSlug)) {
@@ -465,7 +475,7 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
         const merged = searchLists.flat()
         const best = pickStrictBestMatch(merged, targetIdentity)
         if (best) {
-          const d2 = await getDetail(best.slug).catch(() => ({ detail: null, servers: [] as EpisodeServer[] }))
+          const d2 = await withSoftTimeout(getDetail(best.slug), 4500, emptyDetail)
           if (!cancelled && d2.servers.length > 0) {
             const enrichedCand: MovieDetail = {
               ...(d2.detail || {
@@ -488,6 +498,11 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
         }
       }
 
+      // Cap total matching indicator at 7 seconds so "Đang dò thêm nguồn..." NEVER hangs!
+      const matchingGuard = window.setTimeout(() => {
+        if (!cancelled) setMatchingMore(false)
+      }, 7000)
+
       await Promise.allSettled([
         resolveSecondarySource('vsmov', getVsmovDetail, searchVsmov),
         resolveSecondarySource('phimapi', getPhimApiDetail, searchPhimApi),
@@ -496,9 +511,9 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
         resolveSecondarySource('cobephim', getCobephimDetail, searchCobephim),
         resolveSecondarySource('mephim', getMephimDetail, searchMephim),
       ])
+      window.clearTimeout(matchingGuard)
 
       if (!cancelled) {
-        // Fallback auto-select first available source if initial source had 0 servers
         setSelectedServer(0)
         if (primaryRes.servers.length === 0) {
           const order: SourceKey[] = ['vsmov', 'phimapi', 'motphim', 'nguonc', 'cobephim', 'mephim']
@@ -635,7 +650,7 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
     onPlay({ ...d, source: activeSource }, servers, selectedServer, epIndex, startSec)
   }
 
-  const actorsList = (d.actors || []).slice(0, 9)
+  const actorsList = (d.actors || []).slice(0, 6)
   const directorsText = (d.directors || []).join(', ')
   const countriesText = (d.countries || []).join(', ')
 
@@ -786,10 +801,11 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
               <div className="space-y-4 border-t border-white/10 pt-5">
                 <h2 className="text-lg font-extrabold text-white">Diễn viên</h2>
                 <div className="grid grid-cols-3 gap-x-3 gap-y-5">
-                  {actorsList.map((actor) => (
+                  {actorsList.map((actor, idx) => (
                     <ActorAvatar
                       key={actor}
                       name={actor}
+                      delayMs={idx * 180}
                       onClick={() => onSearchActor?.(actor)}
                     />
                   ))}

@@ -99,9 +99,31 @@ export interface MovieIdentityInput {
   isSeries?: boolean
 }
 
+function extractTitleAliases(raw?: string): string[] {
+  if (!raw) return []
+  const out = new Set<string>()
+  const add = (s: string) => {
+    const c = cleanIdentityTitle(s)
+    if (c.length >= 3) out.add(c)
+  }
+  add(raw)
+  // Extract main title before parentheses and alternate title inside parentheses: "Kẻ Phản Bội Thân Mật (Nghi Phạm Cận Kề)"
+  const parenMatch = raw.match(/^([^(]+)\(([^)]+)\)/)
+  if (parenMatch) {
+    add(parenMatch[1])
+    add(parenMatch[2])
+  }
+  // Extract parts split by " - " or " | "
+  raw.split(/\s+[-–—|]\s+/).forEach((part) => {
+    if (part.trim().length >= 4) add(part)
+  })
+  return Array.from(out)
+}
+
 /**
- * Strict cross-source movie identity verification.
- * Guarantees we NEVER attach an unrelated movie (like Jumanji for Avengers) or wrong sequel/season.
+ * Strict yet alias-aware cross-source movie identity verification.
+ * Matches alternate titles in parentheses ("Kẻ Phản Bội Thân Mật (Nghi Phạm Cận Kề)" <-> "Nghi Phạm Cận Kề")
+ * while STILL blocking unrelated movies (like Jumanji for Avengers) or wrong sequel/season/year.
  */
 export function isStrictSameMovie(target: MovieIdentityInput, candidate: MovieIdentityInput): boolean {
   const curYear = new Date().getFullYear()
@@ -123,28 +145,33 @@ export function isStrictSameMovie(target: MovieIdentityInput, candidate: MovieId
   const cPart = extractExplicitPart(`${candidate.name || ''} ${candidate.originName || ''}`)
   if (tPart && cPart && tPart !== cPart) return false
   if ((tPart && Number(tPart) >= 2 && !cPart) || (cPart && Number(cPart) >= 2 && !tPart)) {
-    // Allow only if full compact title matches 100% identically
     const fullT = cleanIdentityTitle(target.name || '')
     const fullC = cleanIdentityTitle(candidate.name || '')
     if (!fullT || fullT !== fullC) return false
   }
 
-  const tName = cleanIdentityTitle(target.name || '')
-  const tOrigin = cleanIdentityTitle(target.originName || '')
-  const cName = cleanIdentityTitle(candidate.name || '')
-  const cOrigin = cleanIdentityTitle(candidate.originName || '')
+  const tAliases = new Set([
+    ...extractTitleAliases(target.name),
+    ...extractTitleAliases(target.originName),
+  ])
+  const cAliases = new Set([
+    ...extractTitleAliases(candidate.name),
+    ...extractTitleAliases(candidate.originName),
+  ])
+
+  for (const ta of tAliases) {
+    if (cAliases.has(ta)) return true
+  }
 
   const tSlug = normalizeCompactKey((target.slug || '').replace(/-(?:19|20)\d{2}$/, ''))
   const cSlug = normalizeCompactKey((candidate.slug || '').replace(/-(?:19|20)\d{2}$/, ''))
-
-  if (tName && cName && tName === cName) return true
-  if (tOrigin && cOrigin && tOrigin.length >= 3 && tOrigin === cOrigin) return true
-  if (tName && cOrigin && tName.length >= 4 && tName === cOrigin) return true
-  if (tOrigin && cName && tOrigin.length >= 4 && tOrigin === cName) return true
   if (tSlug && cSlug && tSlug.length >= 5 && tSlug === cSlug) {
-    // Even if slugs match, if both have titles and titles share zero overlap, reject!
-    if (tName && cName && !tName.includes(cName) && !cName.includes(tName) && (!tOrigin || !cOrigin || tOrigin !== cOrigin)) {
-      return false
+    // Allow matching slug unless both have completely disjoint titles
+    if (tAliases.size > 0 && cAliases.size > 0) {
+      const anyOverlap = Array.from(tAliases).some((ta) =>
+        Array.from(cAliases).some((ca) => ta.includes(ca) || ca.includes(ta))
+      )
+      if (!anyOverlap) return false
     }
     return true
   }

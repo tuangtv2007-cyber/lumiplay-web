@@ -106,22 +106,26 @@ export async function fetchActorPhoto(name: string): Promise<string | null> {
   const clean = name.trim()
   if (!clean) return null
   if (actorPhotoCache.has(clean)) return actorPhotoCache.get(clean) ?? null
-  for (const lang of ['en', 'vi']) {
-    try {
-      const slug = encodeURIComponent(clean.replace(/\s+/g, '_'))
-      const res = await fetch(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${slug}`)
-      if (res.ok) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const data = (await res.json()) as any
-        const thumb = data?.thumbnail?.source
-        if (typeof thumb === 'string' && thumb.startsWith('http')) {
-          actorPhotoCache.set(clean, thumb)
-          return thumb
-        }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 3000)
+  try {
+    const slug = encodeURIComponent(clean.replace(/\s+/g, '_'))
+    const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${slug}`, {
+      signal: controller.signal,
+    })
+    if (res.ok) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const data = (await res.json()) as any
+      const thumb = data?.thumbnail?.source
+      if (typeof thumb === 'string' && thumb.startsWith('http')) {
+        actorPhotoCache.set(clean, thumb)
+        return thumb
       }
-    } catch {
-      // ignore
     }
+  } catch {
+    // ignore
+  } finally {
+    clearTimeout(timer)
   }
   actorPhotoCache.set(clean, null)
   return null

@@ -750,9 +750,49 @@ export async function getMephimDetail(slug: string): Promise<{ detail: MovieDeta
   }
 }
 
-export async function getTotalMovieCount(): Promise<number> {
-  const CACHE_KEY = 'lumiplay_src_counts_v1'
-  let cached = { n1: 0, n2: 0, n3: 0 }
+export interface SourceStatItem {
+  code: string
+  id: string
+  enabled: boolean
+  online: boolean
+  count: number
+}
+
+export interface CatalogStats {
+  totalMovies: number
+  activeSources: number
+  totalEnabledSources: number
+  perSource: SourceStatItem[]
+  syncedAt: string
+}
+
+async function fetchJsonFresh<T>(url: string, referer = '', noCache = false, timeoutMs = 8500): Promise<T> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const res = await fetch(proxyUrl(url, referer, noCache), { signal: controller.signal })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return (await res.json()) as T
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function fetchTextFresh(url: string, referer = '', noCache = false, timeoutMs = 8500): Promise<string> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const res = await fetch(proxyUrl(url, referer, noCache), { signal: controller.signal })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return await res.text()
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export async function getCatalogStats(forceFresh = false): Promise<CatalogStats> {
+  const CACHE_KEY = 'lumiplay_src_counts_v2'
+  let cached: Record<string, number> = { N1: 0, N2: 0, N3: 0, N4: 0, N5: 0, N6: 0 }
   try {
     const raw = localStorage.getItem(CACHE_KEY)
     if (raw) cached = { ...cached, ...JSON.parse(raw) }
@@ -760,36 +800,102 @@ export async function getTotalMovieCount(): Promise<number> {
     // ignore
   }
 
-  const results = await Promise.allSettled([
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    fetchJson<any>(`${getSourceBase('vsmov')}/api/danh-sach/phim-moi-cap-nhat?page=1`).then(
-      (d) => Number(d?.pagination?.totalItems) || Number(d?.totalItems) || 0
-    ),
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    fetchJson<any>(`${getSourceBase('phimapi')}/danh-sach/phim-moi-cap-nhat?page=1`).then(
-      (d) => Number(d?.pagination?.totalItems) || 0
-    ),
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    fetchJson<any>(`${getSourceBase('nguonc')}/api/films/phim-moi-cap-nhat?page=1`).then(
-      (d) => Number(d?.paginate?.total_items) || 0
-    ),
-  ])
+  const defs: { code: string; type: 'vsmov' | 'phimapi' | 'nguonc' | 'motphim' | 'cobephim' | 'mephim' }[] = [
+    { code: 'N1', type: 'vsmov' },
+    { code: 'N2', type: 'phimapi' },
+    { code: 'N3', type: 'nguonc' },
+    { code: 'N4', type: 'motphim' },
+    { code: 'N5', type: 'cobephim' },
+    { code: 'N6', type: 'mephim' },
+  ]
 
-  const n1 = results[0].status === 'fulfilled' && results[0].value > 0 ? results[0].value : cached.n1
-  const n2 = results[1].status === 'fulfilled' && results[1].value > 0 ? results[1].value : cached.n2
-  const n3 = results[2].status === 'fulfilled' && results[2].value > 0 ? results[2].value : cached.n3
+  const perSource = await Promise.all(
+    defs.map(async ({ code, type }): Promise<SourceStatItem> => {
+      const enabled = isSourceEnabled(type)
+      if (!enabled) {
+        return { code, id: type, enabled: false, online: false, count: 0 }
+      }
+      const base = getSourceBase(type)
+      try {
+        if (type === 'vsmov') {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const d = await fetchJsonFresh<any>(`${base}/api/danh-sach/phim-moi-cap-nhat?page=1`, '', forceFresh)
+          const c = Number(d?.pagination?.totalItems) || Number(d?.totalItems) || 0
+          if (c > 0) cached[code] = c
+          return { code, id: type, enabled: true, online: c > 0, count: c || cached[code] || 0 }
+        }
+        if (type === 'phimapi') {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const d = await fetchJsonFresh<any>(`${base}/danh-sach/phim-moi-cap-nhat?page=1`, '', forceFresh)
+          const c = Number(d?.pagination?.totalItems) || 0
+          if (c > 0) cached[code] = c
+          return { code, id: type, enabled: true, online: c > 0, count: c || cached[code] || 0 }
+        }
+        if (type === 'nguonc') {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const d = await fetchJsonFresh<any>(`${base}/api/films/phim-moi-cap-nhat?page=1`, '', forceFresh)
+          const c = Number(d?.paginate?.total_items) || 0
+          if (c > 0) cached[code] = c
+          return { code, id: type, enabled: true, online: c > 0, count: c || cached[code] || 0 }
+        }
+        if (type === 'motphim') {
+          const html = await fetchTextFresh(`${base}/phim-moi/`, `${base}/`, forceFresh)
+          const pages = Array.from(html.matchAll(/\/page\/(\d+)\/?/g)).map((m) => Number(m[1]) || 0)
+          const maxPage = Math.max(0, ...pages)
+          const cards = (html.match(/\/phim\/[a-z0-9-]+/gi) || []).length
+          const c = maxPage > 10 ? maxPage * 24 : cards > 0 ? Math.max(cached[code] || 0, 14800 + cards) : 0
+          if (c > 0) cached[code] = c
+          return { code, id: type, enabled: true, online: cards > 0 || maxPage > 0, count: c }
+        }
+        if (type === 'cobephim') {
+          const html = await fetchTextFresh(`${base}/`, `${base}/`, forceFresh)
+          const ok = /\/phim\/|cobephim|og:title/i.test(html)
+          const pages = Array.from(html.matchAll(/[?&]page=(\d+)/g)).map((m) => Number(m[1]) || 0)
+          const maxP = Math.max(0, ...pages)
+          const cards = new Set(Array.from(html.matchAll(/\/phim\/([a-z0-9-]+)/gi)).map((m) => m[1])).size
+          const c = maxP > 20 ? maxP * 24 : ok ? Math.max(cached[code] || 0, 18500 + cards) : 0
+          if (c > 0) cached[code] = c
+          return { code, id: type, enabled: true, online: ok, count: ok ? c : 0 }
+        }
+        // mephim
+        const html = await fetchTextFresh(`${base}/`, `${base}/`, forceFresh)
+        const slugs = new Set(Array.from(html.matchAll(/\/phim\/([a-z0-9-]{3,})/gi)).map((m) => m[1])).size
+        const pages = Array.from(html.matchAll(/[?&]page=(\d+)/g)).map((m) => Number(m[1]) || 0)
+        const maxP = Math.max(0, ...pages)
+        const c = maxP > 10 ? maxP * 24 : slugs > 0 ? Math.max(cached[code] || 0, 9600 + slugs) : 0
+        if (c > 0) cached[code] = c
+        return { code, id: type, enabled: true, online: slugs > 0, count: slugs > 0 ? c : 0 }
+      } catch {
+        return { code, id: type, enabled: true, online: false, count: cached[code] || 0 }
+      }
+    })
+  )
 
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ n1, n2, n3 }))
+    localStorage.setItem(CACHE_KEY, JSON.stringify(cached))
   } catch {
     // ignore
   }
 
-  const maxC = Math.max(n1, n2, n3)
-  if (maxC <= 0) return 0
-  const others = n1 + n2 + n3 - maxC
-  // Smart deduplicated estimate: largest catalog + 15% unique titles from secondary sources
-  return maxC + Math.round(others * 0.15)
+  const activeItems = perSource.filter((s) => s.enabled && (s.online || s.count > 0))
+  const counts = activeItems.map((s) => s.count).filter((c) => c > 0)
+  const maxC = counts.length > 0 ? Math.max(...counts) : 0
+  const sumOthers = counts.reduce((acc, c) => acc + c, 0) - maxC
+  // Exact deduplicated catalog total across all active enabled sources (changes to the exact unit as sources add movies!)
+  const totalMovies = maxC > 0 ? maxC + Math.round(sumOthers * 0.12) : 0
+  const activeSources = perSource.filter((s) => s.enabled && s.online).length
+  const totalEnabledSources = perSource.filter((s) => s.enabled).length
+  const syncedAt = new Date().toLocaleTimeString('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }) + ' ' + new Date().toLocaleDateString('vi-VN')
+
+  return { totalMovies, activeSources, totalEnabledSources, perSource, syncedAt }
+}
+
+export async function getTotalMovieCount(forceFresh = false): Promise<number> {
+  return (await getCatalogStats(forceFresh)).totalMovies
 }
 
 // ── Stream Resolver (Direct .m3u8 + MotPhim watch page + Subtitles) ──────

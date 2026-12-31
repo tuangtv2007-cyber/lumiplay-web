@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import { proxyUrl, resolveEpisodeStream } from '../api/movieSources'
 import { isAutoNextEnabled, saveWatchProgress, setAutoNextEnabled } from '../store/localStore'
-import { getCachedMovieSources } from '../pages/DetailView'
+import { getCachedMovieSources, subscribeMovieSources, type CachedSources } from '../pages/DetailView'
 import type { EpisodeServer, MovieDetail, SubtitleTrack } from '../types/movie'
 
 interface Cue {
@@ -100,6 +100,7 @@ interface Props {
   initialEpisodeIndex: number
   initialPositionSec: number
   onEpisodeChange?: (epSlug: string, serverIdx: number) => void
+  onSourceChange?: (newSource: MovieDetail['source'], newServers: EpisodeServer[]) => void
   onClose: () => void
 }
 
@@ -110,6 +111,7 @@ export function PlayerModal({
   initialEpisodeIndex,
   initialPositionSec,
   onEpisodeChange,
+  onSourceChange,
   onClose,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -151,7 +153,16 @@ export function PlayerModal({
 
   const episodes = activeServers[serverIdx]?.serverData || []
   const currentEp = episodes[epIdx]
-  const cachedSources = getCachedMovieSources(movie.slug)
+  const [liveCached, setLiveCached] = useState<CachedSources | undefined>(() => getCachedMovieSources(movie.slug))
+
+  useEffect(() => {
+    setLiveCached(getCachedMovieSources(movie.slug))
+    return subscribeMovieSources(movie.slug, (next) => {
+      setLiveCached({ ...next })
+    })
+  }, [movie.slug])
+
+  const cachedSources = liveCached
   const sourceList: { id: MovieDetail['source']; label: string; svs: EpisodeServer[] }[] = (
     [
       { id: 'vsmov' as const, label: 'N1', svs: activeSource === 'vsmov' ? activeServers : cachedSources?.vsmov || [] },
@@ -171,23 +182,36 @@ export function PlayerModal({
   const handleQuickSwitchSource = (srcId: MovieDetail['source'], svs: EpisodeServer[], customToast?: string) => {
     if (srcId === activeSource || svs.length === 0) return
     const curSec = videoRef.current?.currentTime || currentTime || 0
-    // NEVER overwrite a valid saved resume timestamp with 0 during auto-redirect (e.g. N3 ad-block)
     if (curSec > 2) {
       resumeAtSecRef.current = curSec
     }
+    // Explicitly tear down old HLS / video / iframe stream BEFORE loading new source!
+    if (hlsRef.current) {
+      hlsRef.current.destroy()
+      hlsRef.current = null
+    }
+    if (videoRef.current) {
+      videoRef.current.pause()
+      videoRef.current.removeAttribute('src')
+      videoRef.current.load()
+    }
+    setFallbackEmbed(null)
+    setError(null)
+    setLoading(true)
+
     const targetEps = svs[0]?.serverData || []
     const curEpNum = extractEpNum(currentEp?.name || '')
-    // Match exact episode number across ascending/descending sources (e.g. One Piece Ep 01 stays Ep 01!)
     const matchedIdx = targetEps.findIndex((e) => extractEpNum(e.name) === curEpNum)
     const nextEp = matchedIdx >= 0 ? matchedIdx : Math.min(epIdx, Math.max(0, targetEps.length - 1))
     setActiveSource(srcId)
     setActiveServers(svs)
     setServerIdx(0)
     setEpIdx(nextEp)
+    onSourceChange?.(srcId, svs)
     const label =
       srcId === 'vsmov' ? 'N1' : srcId === 'phimapi' ? 'N2' : srcId === 'nguonc' ? 'N3' : srcId === 'motphim' ? 'N4' : srcId === 'cobephim' ? 'N5' : 'N6'
-    setHudToast(customToast || `Đã chuyển sang nguồn ${label}`)
-    window.setTimeout(() => setHudToast(null), customToast ? 3200 : 1800)
+    setHudToast(customToast || `Đang tải phim từ nguồn ${label}...`)
+    window.setTimeout(() => setHudToast(null), customToast ? 3200 : 2200)
   }
 
   // 9-second loading timeout watchdog: auto-switch to next clean source or show Retry
@@ -351,7 +375,7 @@ export function PlayerModal({
       hls?.destroy()
       hlsRef.current = null
     }
-  }, [currentEp?.slug, serverIdx, activeSource, retryNonce])
+  }, [currentEp?.slug, currentEp?.linkM3u8, currentEp?.linkEmbed, serverIdx, activeSource, activeServers, retryNonce])
 
   // Keyboard shortcuts for PC
   useEffect(() => {
@@ -441,12 +465,51 @@ export function PlayerModal({
             allow="autoplay; fullscreen; picture-in-picture"
             className="h-full w-full border-0"
           />
-          <button
-            onClick={onClose}
-            className="absolute left-4 top-4 z-40 flex h-10 w-10 items-center justify-center rounded-full bg-black/70 text-white hover:bg-[#F5C451] hover:text-[#0A0A14]"
-          >
-            <ArrowLeft size={20} />
-          </button>
+          <div className="pointer-events-auto absolute inset-x-0 top-0 z-40 flex items-center justify-between gap-3 bg-gradient-to-b from-black/80 to-transparent p-4">
+            <div className="flex min-w-0 items-center gap-3">
+              <button
+                onClick={onClose}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-black/70 text-white hover:bg-[#F5C451] hover:text-[#0A0A14]"
+              >
+                <ArrowLeft size={20} />
+              </button>
+              <div className="min-w-0">
+                <h2 className="truncate text-sm font-bold text-white sm:text-base">{movie.name}</h2>
+                <p className="text-xs text-[#F5C451]">
+                  {/^tập\s+/i.test(currentEp?.name || '') ? currentEp?.name : `Tập ${currentEp?.name}`} •{' '}
+                  {activeServers[serverIdx]?.serverName} •{' '}
+                  {activeSource === 'vsmov'
+                    ? 'N1'
+                    : activeSource === 'phimapi'
+                      ? 'N2'
+                      : activeSource === 'nguonc'
+                        ? 'N3'
+                        : activeSource === 'motphim'
+                          ? 'N4'
+                          : activeSource === 'cobephim'
+                            ? 'N5'
+                            : 'N6'}
+                </p>
+              </div>
+            </div>
+            {sourceList.length > 1 && (
+              <div className="flex shrink-0 items-center gap-1 rounded-full bg-black/70 p-1 ring-1 ring-white/15 backdrop-blur-md">
+                {sourceList.map((s) => (
+                  <button
+                    key={s.id}
+                    onClick={() => handleQuickSwitchSource(s.id, s.svs)}
+                    className={`rounded-full px-2.5 py-1 text-xs font-bold transition ${
+                      activeSource === s.id
+                        ? 'bg-[#F5C451] text-[#0A0A14]'
+                        : 'text-white/80 hover:bg-white/15 hover:text-white'
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       ) : (
         <video
@@ -464,7 +527,7 @@ export function PlayerModal({
             lastSavedSecRef.current = sec
             saveWatchProgress({
               slug: movie.slug,
-              source: movie.source,
+              source: activeSource,
               name: movie.name,
               originName: movie.originName,
               posterUrl: movie.posterUrl,

@@ -15,13 +15,14 @@ import {
   Tv,
 } from 'lucide-react'
 import {
+  type CatalogStats,
+  getCatalogStats,
   getCobephimLatest,
   getCombinedBrowsePaged,
   getMephimLatest,
   getMotphimLatest,
   getNguoncLatest,
   getPhimApiLatest,
-  getTotalMovieCount,
   getVsmovCategory,
   getVsmovList,
   searchCobephim,
@@ -432,6 +433,32 @@ export function App() {
   )
   const [latestApkVer, setLatestApkVer] = useState('Mới nhất')
   const [totalMovies, setTotalMovies] = useState<number>(0)
+  const [catalogStats, setCatalogStats] = useState<CatalogStats | null>(null)
+  const [showStatsMenu, setShowStatsMenu] = useState(false)
+  const statsMenuRef = useRef<HTMLDivElement>(null)
+
+  const refreshCatalogStats = async (forceFresh = false) => {
+    try {
+      const st = await getCatalogStats(forceFresh)
+      if (st.totalMovies > 0) {
+        setTotalMovies(st.totalMovies)
+        setCatalogStats(st)
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  useEffect(() => {
+    if (!showStatsMenu) return
+    const onDown = (e: MouseEvent) => {
+      if (statsMenuRef.current && !statsMenuRef.current.contains(e.target as Node)) {
+        setShowStatsMenu(false)
+      }
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [showStatsMenu])
 
   // Auto-sync latest Android APK release from GitHub + remote sources.json domains
   useEffect(() => {
@@ -465,11 +492,7 @@ export function App() {
           return changed ? next : prev
         })
       })
-    getTotalMovieCount()
-      .then((n) => {
-        if (n > 0) setTotalMovies(n)
-      })
-      .catch(() => {})
+    refreshCatalogStats(false)
   }, [])
   const [syncNonce, setSyncNonce] = useState(0)
   const [isSyncing, setIsSyncing] = useState(false)
@@ -562,11 +585,7 @@ export function App() {
 
     setForceFreshFetch(true)
     setSyncNonce((n) => n + 1)
-    getTotalMovieCount()
-      .then((n) => {
-        if (n > 0) setTotalMovies(n)
-      })
-      .catch(() => {})
+    await refreshCatalogStats(true)
     setTimeout(() => setForceFreshFetch(false), 8000)
 
     const okCount = Object.values(nextStatus).filter((v) => v === true).length
@@ -683,18 +702,18 @@ export function App() {
           if (p[i]) interleaved.push(p[i])
         }
       }
-      const cleanLatestRaw = dedupeMovies(interleaved).filter((m) => !isUnreleasedMovie(m))
+      const cleanLatestRaw = dedupeMovies(interleaved)
       const cleanLatest = isManualRefresh ? shuffleList(cleanLatestRaw) : cleanLatestRaw
-      const cleanTrendingRaw = dedupeMovies(trending).filter((m) => !isUnreleasedMovie(m))
+      const cleanTrendingRaw = dedupeMovies(trending)
       const cleanTrending = isManualRefresh ? shuffleList(cleanTrendingRaw) : cleanTrendingRaw
-      const cleanSeriesRaw = dedupeMovies(series).filter((m) => !isUnreleasedMovie(m))
+      const cleanSeriesRaw = dedupeMovies(series)
       const cleanSeries = isManualRefresh ? shuffleList(cleanSeriesRaw) : cleanSeriesRaw
-      const cleanAnimeRaw = dedupeMovies([...anime1, ...anime2]).filter((m) => !isUnreleasedMovie(m))
+      const cleanAnimeRaw = dedupeMovies([...anime1, ...anime2])
       const cleanAnime = isManualRefresh ? shuffleList(cleanAnimeRaw) : cleanAnimeRaw
       const animeKeySet = new Set(cleanAnime.map((a) => normalizeCompactKey(a.originName || a.name)))
       // Keep Phim Lẻ Đặc Sắc diverse (exclude cartoons/animation that belong in Hoạt Hình & Anime)
       const cleanMoviesRaw = dedupeMovies([...movies1, ...movies2])
-        .filter((m) => !isUnreleasedMovie(m) && !animeKeySet.has(normalizeCompactKey(m.originName || m.name)))
+        .filter((m) => !animeKeySet.has(normalizeCompactKey(m.originName || m.name)))
       const cleanMovies = isManualRefresh ? shuffleList(cleanMoviesRaw) : cleanMoviesRaw
 
       // Keep Hero Banner & every Home section strictly distinct (0 cross-section duplicates)
@@ -831,7 +850,7 @@ export function App() {
           timeoutPromise,
         ])
         if (cancelled) return
-        const merged = dedupeMovies([...vs, ...pa, ...nc, ...mp, ...cb, ...me]).filter((m) => !isUnreleasedMovie(m))
+        const merged = dedupeMovies([...vs, ...pa, ...nc, ...mp, ...cb, ...me])
         const ranked = merged
           .map((m) => ({ m, r: rankMovie(m) }))
           .filter((x) => x.r < 3)
@@ -955,18 +974,87 @@ export function App() {
             />
           </div>
 
-          {/* Live Total Movies Counter Pill (auto-updated from live source APIs) */}
+          {/* Live Total Movies Counter Pill + Clickable Real-Time Per-Source Breakdown */}
           {totalMovies > 0 && (
-            <div
-              title="Tổng số phim đang có trên các nguồn LumiPlay (tự cập nhật hàng ngày)"
-              className="hidden items-center gap-2 rounded-full border border-white/10 bg-white/[0.05] px-3 py-1.5 text-[11px] font-bold text-white/85 xl:inline-flex"
-            >
-              <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
-              </span>
-              <span className="text-[#F5C451]">{totalMovies.toLocaleString('vi-VN')}+</span>
-              <span className="text-white/60">phim</span>
+            <div ref={statsMenuRef} className="relative ml-auto md:ml-0">
+              <button
+                type="button"
+                onClick={() => setShowStatsMenu((v) => !v)}
+                title="Bấm để xem thống kê chi tiết từng nguồn & đồng bộ trực tiếp"
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.06] px-2.5 py-1.5 text-[11px] font-bold text-white/90 transition hover:border-[#F5C451]/60 hover:bg-white/10 active:scale-95 sm:px-3"
+              >
+                <span className="relative flex h-2 w-2">
+                  <span
+                    className={`absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 ${
+                      isSyncing ? 'animate-ping' : 'animate-pulse'
+                    }`}
+                  />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+                </span>
+                <span className="text-[#F5C451]">{totalMovies.toLocaleString('vi-VN')}</span>
+                <span className="text-white/65">phim</span>
+                {catalogStats && (
+                  <span className="hidden text-white/45 sm:inline">
+                    • {catalogStats.activeSources}/{catalogStats.totalEnabledSources} nguồn
+                  </span>
+                )}
+              </button>
+
+              {showStatsMenu && (
+                <div className="animate-pop-in absolute right-0 mt-2 w-72 rounded-2xl border border-white/15 bg-[#141826]/95 p-4 shadow-2xl backdrop-blur-xl sm:left-0 sm:right-auto">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-extrabold text-white">Thống kê kho phim LumiPlay</p>
+                    <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
+                      Trực tiếp
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-white/55">
+                    Tổng phim đã khử trùng:{' '}
+                    <strong className="text-[#F5C451]">{totalMovies.toLocaleString('vi-VN')} phim</strong>
+                  </p>
+
+                  {catalogStats && (
+                    <div className="mt-3 space-y-1.5 border-y border-white/10 py-2.5">
+                      {catalogStats.perSource.map((s) => (
+                        <div key={s.code} className="flex items-center justify-between text-xs">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`h-2 w-2 rounded-full ${
+                                !s.enabled ? 'bg-white/25' : s.online ? 'bg-emerald-400' : 'bg-red-400'
+                              }`}
+                            />
+                            <span className="rounded bg-[#F5C451]/15 px-1.5 py-0.5 text-[10px] font-extrabold text-[#F5C451]">
+                              {s.code}
+                            </span>
+                            <span className="text-[11px] text-white/70">
+                              {!s.enabled ? 'Đã tắt' : s.online ? 'Đang kết nối' : 'Mất kết nối'}
+                            </span>
+                          </div>
+                          <span className="font-bold text-white/90">
+                            {s.enabled && s.count > 0 ? `${s.count.toLocaleString('vi-VN')} phim` : '—'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <p className="mt-2.5 text-[10px] text-white/45">
+                    Cập nhật lúc: {catalogStats?.syncedAt || lastSync || 'Vừa xong'}
+                  </p>
+
+                  <button
+                    type="button"
+                    disabled={isSyncing}
+                    onClick={async () => {
+                      await syncAllSources(false)
+                    }}
+                    className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#F5C451] py-2 text-xs font-extrabold text-[#0A0A14] shadow transition hover:brightness-110 active:scale-95 disabled:opacity-50"
+                  >
+                    <RefreshCw size={13} className={isSyncing ? 'animate-spin' : ''} />
+                    {isSyncing ? 'Đang đồng bộ trực tiếp...' : 'Đồng bộ & Cập nhật ngay'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -1063,6 +1151,11 @@ export function App() {
             movie={selectedMovie}
             onBack={goBackStep}
             onSelectMovie={openMovie}
+            onSourceChange={(newSrc) => {
+              setSelectedMovie((prev) => (prev ? { ...prev, source: newSrc } : prev))
+              const srcParam = newSrc !== 'vsmov' ? `?src=${newSrc}` : ''
+              window.history.replaceState({}, '', `/phim/${encodeURIComponent(selectedMovie.slug)}${srcParam}`)
+            }}
             onPlay={openPlayer}
           />
         ) : tab === 'home' ? (
@@ -1955,6 +2048,8 @@ export function App() {
                               setSources(next)
                               saveSources(next)
                               saveCloudAdminSources(next)
+                              setSyncNonce((n) => n + 1)
+                              setTimeout(() => refreshCatalogStats(true), 100)
                             }}
                             className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 ${
                           src.enabled ? 'bg-[#F5C451]' : 'bg-white/15'
@@ -2187,6 +2282,12 @@ export function App() {
           initialServerIndex={playerState.serverIdx}
           initialEpisodeIndex={playerState.epIdx}
           initialPositionSec={playerState.posSec}
+          onSourceChange={(newSrc, newServers) => {
+            setPlayerState((prev) =>
+              prev ? { ...prev, detail: { ...prev.detail, source: newSrc }, servers: newServers, serverIdx: 0 } : prev
+            )
+            setSelectedMovie((prev) => (prev ? { ...prev, source: newSrc } : prev))
+          }}
           onEpisodeChange={(epSlug, svIdx) => {
             const srcParam = playerState.detail.source !== 'vsmov' ? `&src=${playerState.detail.source}` : ''
             const slowParam = new URLSearchParams(window.location.search).get('slowTest') === '1' ? '&slowTest=1' : ''

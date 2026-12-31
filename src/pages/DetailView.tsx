@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, Heart, Play } from 'lucide-react'
+import { ArrowLeft, Check, Heart, Play, Share2 } from 'lucide-react'
 import {
+  fetchActorPhoto,
   getCobephimDetail,
   getCombinedBrowsePaged,
   getMephimDetail,
@@ -33,6 +34,7 @@ interface Props {
   onBack: () => void
   onSelectMovie?: (movie: MovieItem) => void
   onSourceChange?: (source: SourceKey) => void
+  onSearchActor?: (actorName: string) => void
   onPlay: (detail: MovieDetail, servers: EpisodeServer[], serverIdx: number, epIdx: number, posSec: number) => void
 }
 
@@ -122,7 +124,53 @@ const SOURCE_CODE_MAP: Record<SourceKey, string> = {
   mephim: 'N6',
 }
 
-export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onPlay }: Props) {
+function ActorAvatar({ name, onClick }: { name: string; onClick?: () => void }) {
+  const [photo, setPhoto] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    setFailed(false)
+    fetchActorPhoto(name).then((url) => {
+      if (!cancelled) setPhoto(url)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [name])
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="group flex flex-col items-center gap-2 text-center focus:outline-none"
+      title={`Tìm phim có ${name}`}
+    >
+      <div className="relative h-20 w-20 overflow-hidden rounded-full bg-[#242838] ring-2 ring-white/10 transition-all duration-200 group-hover:scale-105 group-hover:ring-[#F5C451]">
+        {photo && !failed ? (
+          <img
+            src={photo}
+            alt={name}
+            loading="lazy"
+            decoding="async"
+            onError={() => setFailed(true)}
+            className="h-full w-full object-cover object-top"
+          />
+        ) : (
+          <svg viewBox="0 0 80 80" className="h-full w-full text-[#3D4359]" fill="currentColor" aria-hidden="true">
+            <circle cx="40" cy="31" r="14" />
+            <path d="M16 74c0-14 10.7-24 24-24s24 10 24 24" />
+          </svg>
+        )}
+      </div>
+      <span className="line-clamp-2 text-xs font-medium leading-snug text-white/85 transition-colors group-hover:text-[#F5C451]">
+        {name}
+      </span>
+    </button>
+  )
+}
+
+export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSearchActor, onPlay }: Props) {
   const cached = sourceCache.get(movie.slug)
   const [baseDetail, setBaseDetail] = useState<MovieDetail | null>(cached?.details?.[movie.source] || null)
   const [sourceDetails, setSourceDetails] = useState<Partial<Record<SourceKey, MovieDetail>>>(cached?.details || {})
@@ -142,6 +190,7 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onPla
   const [loading, setLoading] = useState(true)
   const [matchingMore, setMatchingMore] = useState(false)
   const [fav, setFav] = useState(() => isFavorite(movie.slug))
+  const [copiedShare, setCopiedShare] = useState(false)
 
   // Sync activeSource if changed from parent (e.g. switched inside PlayerModal)
   useEffect(() => {
@@ -197,9 +246,29 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onPla
     year: bestYear,
     quality: activeRaw?.quality || baseDetail?.quality || movie.quality || 'HD',
     lang: activeRaw?.lang || baseDetail?.lang || movie.lang || 'Vietsub',
-    time: activeRaw?.time || baseDetail?.time,
+    time: activeRaw?.time || baseDetail?.time || sourceDetails.phimapi?.time,
     episodeCurrent: activeRaw?.episodeCurrent || baseDetail?.episodeCurrent || movie.episodeCurrent,
-    categories: activeRaw?.categories?.length ? activeRaw.categories : baseDetail?.categories || [],
+    categories: activeRaw?.categories?.length
+      ? activeRaw.categories
+      : baseDetail?.categories?.length
+        ? baseDetail.categories
+        : sourceDetails.phimapi?.categories || [],
+    countries: activeRaw?.countries?.length
+      ? activeRaw.countries
+      : baseDetail?.countries?.length
+        ? baseDetail.countries
+        : sourceDetails.phimapi?.countries || [],
+    actors: activeRaw?.actors?.length
+      ? activeRaw.actors
+      : baseDetail?.actors?.length
+        ? baseDetail.actors
+        : sourceDetails.phimapi?.actors || sourceDetails.nguonc?.actors || [],
+    directors: activeRaw?.directors?.length
+      ? activeRaw.directors
+      : baseDetail?.directors?.length
+        ? baseDetail.directors
+        : sourceDetails.phimapi?.directors || sourceDetails.nguonc?.directors || [],
+    imdbRating: activeRaw?.imdbRating || baseDetail?.imdbRating || sourceDetails.phimapi?.imdbRating,
     source: activeSource,
   }
 
@@ -566,273 +635,369 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onPla
     onPlay({ ...d, source: activeSource }, servers, selectedServer, epIndex, startSec)
   }
 
+  const actorsList = (d.actors || []).slice(0, 9)
+  const directorsText = (d.directors || []).join(', ')
+  const countriesText = (d.countries || []).join(', ')
+
   return (
-    <div className="mx-auto max-w-6xl px-4 pb-24 pt-4">
-      <button
-        onClick={onBack}
-        className="mb-4 inline-flex items-center gap-2 rounded-xl bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20"
-      >
-        <ArrowLeft size={16} /> Quay lại
-      </button>
-
-      <div className="flex flex-col gap-6 md:flex-row">
-        <div className="relative mx-auto w-48 shrink-0 md:mx-0 md:w-56">
+    <div className="pb-24">
+      {/* Full-bleed RoPhim-style Cinematic Backdrop Hero */}
+      <div className="relative h-[240px] w-full overflow-hidden bg-[#0E111E] sm:h-[340px] lg:h-[420px]">
+        {(d.thumbUrl || d.posterUrl) && (
           <img
-            src={
-              d.posterUrl && d.posterUrl.includes('phimimg.com')
-                ? d.posterUrl
-                : d.posterUrl || movie.posterUrl || d.thumbUrl
-            }
+            src={d.thumbUrl || d.posterUrl}
             alt={d.name}
-            onError={(e) => {
-              const img = e.currentTarget
-              if (movie.posterUrl && img.src !== movie.posterUrl) img.src = movie.posterUrl
-              else if (d.thumbUrl && img.src !== d.thumbUrl) img.src = d.thumbUrl
-            }}
-            className="aspect-[2/3] w-full rounded-2xl object-cover shadow-2xl ring-1 ring-white/15"
+            className="h-full w-full object-cover object-center opacity-75"
           />
-        </div>
+        )}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0A0A14] via-[#0A0A14]/45 to-black/30" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0A0A14]/80 via-transparent to-[#0A0A14]/50" />
+        <button
+          onClick={onBack}
+          className="absolute left-4 top-4 z-10 inline-flex items-center gap-2 rounded-full bg-black/55 px-4 py-2 text-xs font-semibold text-white ring-1 ring-white/15 backdrop-blur-md transition hover:bg-[#F5C451] hover:text-[#0A0A14] sm:left-6 lg:left-10"
+        >
+          <ArrowLeft size={16} /> Quay lại
+        </button>
+      </div>
 
-        <div className="flex-1 space-y-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-extrabold text-white sm:text-3xl">{d.name}</h1>
-              <span className="rounded-md bg-[#F5C451]/15 px-2 py-0.5 text-xs font-extrabold text-[#F5C451] ring-1 ring-[#F5C451]/40">
-                Nguồn {SOURCE_CODE_MAP[activeSource]}
-              </span>
-            </div>
-            {d.originName && <p className="mt-1 text-sm text-[#F5C451]">{d.originName}</p>}
-          </div>
+      {/* Main 2-Column Asymmetric Container overlapping bottom of backdrop */}
+      <div className="relative z-10 mx-auto -mt-24 max-w-[1360px] px-4 sm:-mt-32 sm:px-6 lg:-mt-36 lg:px-10">
+        <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-10">
+          {/* LEFT SIDEBAR: Poster, Title, Metadata Pills, Synopsis, Duration/Country/Director, Cast Avatars */}
+          <aside className="w-full shrink-0 space-y-5 lg:w-[340px]">
+            <div className="flex flex-col items-center text-center lg:items-start lg:text-left">
+              <img
+                src={
+                  d.posterUrl && d.posterUrl.includes('phimimg.com')
+                    ? d.posterUrl
+                    : d.posterUrl || movie.posterUrl || d.thumbUrl
+                }
+                alt={d.name}
+                onError={(e) => {
+                  const img = e.currentTarget
+                  if (movie.posterUrl && img.src !== movie.posterUrl) img.src = movie.posterUrl
+                  else if (d.thumbUrl && img.src !== d.thumbUrl) img.src = d.thumbUrl
+                }}
+                className="aspect-[2/3] w-40 rounded-2xl object-cover shadow-2xl ring-1 ring-white/15 sm:w-44"
+              />
 
-          <div className="flex flex-wrap gap-2 text-xs">
-            {d.year && d.year >= 1900 && d.year <= new Date().getFullYear() + 1 && (
-              <span className="rounded-lg bg-white/10 px-2.5 py-1">{d.year}</span>
-            )}
-            {d.quality && <span className="rounded-lg bg-white/10 px-2.5 py-1">{d.quality}</span>}
-            {d.lang && <span className="rounded-lg bg-white/10 px-2.5 py-1">{d.lang}</span>}
-            {(() => {
-              const isSingleMovie =
-                /full/i.test(d.episodeCurrent || '') ||
-                (currentEps.length <= 2 && currentEps.some((e) => /full|cam|hd/i.test(e.name)))
-              if (isSingleMovie) return <span className="rounded-lg bg-white/10 px-2.5 py-1">Bản Full ({SOURCE_CODE_MAP[activeSource]})</span>
-              if (currentEps.length > 1) {
-                return <span className="rounded-lg bg-white/10 px-2.5 py-1">Hiện có {currentEps.length} tập ({SOURCE_CODE_MAP[activeSource]})</span>
-              }
-              if (d.episodeCurrent && !/tập\s*0/i.test(d.episodeCurrent)) {
-                return <span className="rounded-lg bg-white/10 px-2.5 py-1">{d.episodeCurrent}</span>
-              }
-              return null
-            })()}
-          </div>
+              <h1 className="mt-4 text-2xl font-extrabold leading-tight text-white sm:text-[26px]">
+                {d.name}
+              </h1>
+              {d.originName && (
+                <p className="mt-1 text-sm font-medium text-[#F5C451]">{d.originName}</p>
+              )}
 
-          <div className="flex flex-wrap gap-3">
-            <button
-              disabled={currentEps.length === 0}
-              onClick={() => {
-                const foundIdx = saved ? currentEps.findIndex((e) => e.slug === saved.episodeSlug) : -1
-                const epIdx = foundIdx >= 0 ? foundIdx : 0
-                const resumeSec = foundIdx >= 0 ? saved?.positionSec || 0 : 0
-                launchPlay(epIdx, resumeSec)
-              }}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#F5C451] px-6 py-3 text-sm font-bold text-[#0A0A14] shadow-lg transition hover:brightness-110 active:scale-95 disabled:opacity-40"
-            >
-              <Play size={18} fill="currentColor" />
-              {saved && currentEps.some((e) => e.slug === saved.episodeSlug)
-                ? `Tiếp tục ${/^tập\s+/i.test(saved.episodeName || '') ? saved.episodeName : `Tập ${saved.episodeName}`}`
-                : `Xem Ngay (${SOURCE_CODE_MAP[activeSource]})`}
-            </button>
-            <button
-              onClick={() => setFav(toggleFavorite({ ...movie, source: activeSource }))}
-              className={`inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold ring-1 transition active:scale-95 ${
-                fav
-                  ? 'bg-red-500/20 text-red-400 ring-red-400/50'
-                  : 'bg-white/10 text-white ring-white/15 hover:bg-white/20'
-              }`}
-            >
-              <Heart size={18} fill={fav ? 'currentColor' : 'none'} />
-              {fav ? 'Đã thích' : 'Yêu thích'}
-            </button>
-          </div>
-
-          {d.content && (() => {
-            const cleanText = d.content.replace(/vũ trũ/gi, 'vũ trụ').trim()
-            const isVi = hasViDiacritics(cleanText)
-            return (
-              <div className="space-y-1">
-                {!isVi && (
-                  <p className="text-[11px] font-medium text-amber-300/80">
-                    Chưa có tóm tắt tiếng Việt (mô tả gốc từ nguồn):
-                  </p>
+              {/* RoPhim-style Metadata Pills Row */}
+              <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2 text-xs lg:justify-start">
+                {d.imdbRating && (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-[#F5C451]/70 bg-[#F5C451]/10 px-2 py-0.5 font-bold text-[#F5C451]">
+                    <span className="text-[10px] font-black">IMDb</span> {d.imdbRating}
+                  </span>
                 )}
-                <p className={`text-sm leading-relaxed text-white/75 ${expandDesc ? '' : 'line-clamp-4'}`}>
-                  {cleanText}
-                </p>
-                {cleanText.length > 220 && (
-                  <button
-                    onClick={() => setExpandDesc((v) => !v)}
-                    className="text-xs font-semibold text-[#F5C451] hover:underline"
-                  >
-                    {expandDesc ? 'Thu gọn' : 'Xem thêm...'}
-                  </button>
+                {d.quality && (
+                  <span className="rounded-md bg-white px-2 py-0.5 font-black text-[#0A0A14]">
+                    {d.quality}
+                  </span>
                 )}
+                {d.year && d.year >= 1900 && d.year <= new Date().getFullYear() + 1 && (
+                  <span className="rounded-md border border-white/25 bg-white/[0.04] px-2 py-0.5 font-semibold text-white">
+                    {d.year}
+                  </span>
+                )}
+                {d.time && (
+                  <span className="rounded-md border border-white/25 bg-white/[0.04] px-2 py-0.5 font-semibold text-white">
+                    {d.time}
+                  </span>
+                )}
+                <span className="rounded-md border border-[#F5C451]/45 bg-[#F5C451]/15 px-2 py-0.5 font-extrabold text-[#F5C451]">
+                  Nguồn {SOURCE_CODE_MAP[activeSource]}
+                </span>
               </div>
-            )
-          })()}
 
-          {/* Multi-source switcher (strictly matched sources only!) */}
-          <div className="space-y-2 pt-2">
-            <div className="flex items-center gap-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-white/60">
-                Nguồn Phim (Đã xác minh khớp phim)
-              </h3>
-              {matchingMore && (
-                <span className="animate-pulse text-[11px] text-[#F5C451]/80">Đang dò thêm nguồn...</span>
+              {/* Genre Chips */}
+              {d.categories.length > 0 && (
+                <div className="mt-3 flex flex-wrap justify-center gap-1.5 lg:justify-start">
+                  {d.categories.map((cat) => (
+                    <span
+                      key={cat}
+                      className="rounded-md bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-white/85"
+                    >
+                      {cat}
+                    </span>
+                  ))}
+                </div>
               )}
             </div>
-            <div className="flex flex-wrap gap-2">
-              {(
-                [
-                  ['vsmov', 'N1', vsmovServers],
-                  ['phimapi', 'N2', phimapiServers],
-                  ['nguonc', 'N3', nguoncServers],
-                  ['motphim', 'N4', motphimServers],
-                  ['cobephim', 'N5', cobephimServers],
-                  ['mephim', 'N6', mephimServers],
-                ] as const
-              )
-                .filter(([, , svs]) => svs.length > 0)
-                .map(([srcKey, code, svs]) => {
-                  const epTotal = svs[0]?.serverData?.length || 0
-                  return (
+
+            {/* Giới thiệu */}
+            {d.content && (() => {
+              const cleanText = d.content.replace(/vũ trũ/gi, 'vũ trụ').trim()
+              const isVi = hasViDiacritics(cleanText)
+              return (
+                <div className="space-y-1.5 border-t border-white/10 pt-4">
+                  <h3 className="text-xs font-extrabold text-white">Giới thiệu:</h3>
+                  {!isVi && (
+                    <p className="text-[11px] font-medium text-amber-300/80">
+                      Chưa có tóm tắt tiếng Việt (mô tả gốc từ nguồn):
+                    </p>
+                  )}
+                  <p className={`text-[13px] leading-relaxed text-white/70 ${expandDesc ? '' : 'line-clamp-5'}`}>
+                    {cleanText}
+                  </p>
+                  {cleanText.length > 220 && (
                     <button
-                      key={srcKey}
-                      onClick={() => selectSourceTab(srcKey)}
-                      className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all duration-150 active:scale-95 ${
-                        activeSource === srcKey
-                          ? 'bg-[#F5C451] text-[#0A0A14] shadow-md ring-1 ring-[#F5C451]'
-                          : 'bg-white/10 text-white hover:bg-white/20'
-                      }`}
+                      onClick={() => setExpandDesc((v) => !v)}
+                      className="text-xs font-semibold text-[#F5C451] hover:underline"
                     >
-                      {code} ({epTotal > 1 ? `${epTotal} tập` : `${svs.length} sv`})
+                      {expandDesc ? 'Thu gọn' : 'Xem thêm...'}
                     </button>
-                  )
-                })}
-            </div>
-          </div>
-
-          {/* Server switcher */}
-          {servers.length > 0 && (
-            <div className="space-y-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-white/60">
-                Chọn Server ({SOURCE_CODE_MAP[activeSource]})
-              </h3>
-              <div className="flex flex-wrap gap-2">
-                {servers.map((sv, idx) => (
-                  <button
-                    key={`${activeSource}-${sv.serverName}-${idx}`}
-                    onClick={() => setSelectedServer(idx)}
-                    className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                      idx === selectedServer
-                        ? 'bg-[#F5C451]/20 text-[#F5C451] ring-1 ring-[#F5C451]'
-                        : 'bg-white/5 text-white/80 hover:bg-white/15'
-                    }`}
-                  >
-                    {sv.serverName}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Episodes Grid */}
-          {(() => {
-            const isSingleFull =
-              /full/i.test(d.episodeCurrent || '') ||
-              (currentEps.length <= 1 && currentEps.some((e) => /full/i.test(e.name)))
-            if (currentEps.length === 0 || isSingleFull) return null
-            const CHUNK = 50
-            const q = epSearch.trim().toLowerCase()
-            const epNumOf = (name: string) => {
-              const m = (name || '').match(/\d+/)
-              return m ? Number(m[0]) : Number.MAX_SAFE_INTEGER
-            }
-            const sortedWithIdx = currentEps
-              .map((ep, idx) => ({ ep, idx, num: epNumOf(ep.name) }))
-              .sort((a, b) => a.num - b.num)
-            const filteredWithIdx = sortedWithIdx.filter(({ ep }) => !q || ep.name.toLowerCase().includes(q))
-            const totalChunks = Math.ceil(sortedWithIdx.length / CHUNK)
-            const safeRange = Math.min(epRangeIdx, Math.max(0, totalChunks - 1))
-            const visibleEps = q
-              ? filteredWithIdx.slice(0, 60)
-              : filteredWithIdx.slice(safeRange * CHUNK, (safeRange + 1) * CHUNK)
-
-            return (
-              <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-white/60">
-                    Danh Sách Tập — {SOURCE_CODE_MAP[activeSource]} ({currentEps.length} tập)
-                  </h3>
-                  {currentEps.length > 30 && (
-                    <input
-                      type="text"
-                      value={epSearch}
-                      onChange={(e) => setEpSearch(e.target.value)}
-                      placeholder="Tìm tập..."
-                      className="w-28 rounded-lg border border-white/15 bg-[#0A0A14] px-2.5 py-1 text-xs text-white placeholder-white/40 focus:border-[#F5C451] focus:outline-none"
-                    />
                   )}
                 </div>
-                {totalChunks > 1 && !q && (
-                  <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
-                    {Array.from({ length: totalChunks }).map((_, ci) => {
-                      const start = ci * CHUNK + 1
-                      const end = Math.min((ci + 1) * CHUNK, currentEps.length)
-                      return (
-                        <button
-                          key={ci}
-                          onClick={() => setEpRangeIdx(ci)}
-                          className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                            safeRange === ci
-                              ? 'bg-[#F5C451] text-[#0A0A14]'
-                              : 'bg-white/10 text-white/75 hover:bg-white/20'
-                          }`}
-                        >
-                          {start}–{end}
-                        </button>
-                      )
-                    })}
-                  </div>
-                )}
-                <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 md:grid-cols-8">
-                  {visibleEps.map(({ ep, idx }) => (
-                    <button
-                      key={`${activeSource}-${ep.slug}-${idx}`}
-                      onClick={() => launchPlay(idx, 0)}
-                      className="rounded-xl bg-[#141724] py-2 text-xs font-semibold text-white ring-1 ring-white/10 transition hover:bg-[#F5C451] hover:text-[#0A0A14]"
-                    >
-                      {ep.name}
-                    </button>
+              )
+            })()}
+
+            {/* Structured Info: Thời lượng, Quốc gia, Đạo diễn */}
+            <div className="space-y-2.5 border-t border-white/10 pt-4 text-[13px]">
+              {d.time && (
+                <p className="text-white/70">
+                  <span className="font-bold text-white">Thời lượng:</span> {d.time}
+                </p>
+              )}
+              {countriesText && (
+                <p className="text-white/70">
+                  <span className="font-bold text-white">Quốc gia:</span> {countriesText}
+                </p>
+              )}
+              {directorsText && (
+                <p className="text-white/70">
+                  <span className="font-bold text-white">Đạo diễn:</span> {directorsText}
+                </p>
+              )}
+              {d.lang && (
+                <p className="text-white/70">
+                  <span className="font-bold text-white">Ngôn ngữ:</span> {d.lang}
+                </p>
+              )}
+            </div>
+
+            {/* Diễn viên (Circular Avatars Grid) */}
+            {actorsList.length > 0 && (
+              <div className="space-y-4 border-t border-white/10 pt-5">
+                <h2 className="text-lg font-extrabold text-white">Diễn viên</h2>
+                <div className="grid grid-cols-3 gap-x-3 gap-y-5">
+                  {actorsList.map((actor) => (
+                    <ActorAvatar
+                      key={actor}
+                      name={actor}
+                      onClick={() => onSearchActor?.(actor)}
+                    />
                   ))}
                 </div>
               </div>
-            )
-          })()}
-        </div>
-      </div>
+            )}
+          </aside>
 
-      {/* Related Movies Section */}
-      {relatedMovies.length > 0 && onSelectMovie && (
-        <div className="mt-10 space-y-4 border-t border-white/10 pt-8">
-          <h2 className="border-l-4 border-[#F5C451] pl-3 text-base font-bold text-white sm:text-lg">
-            {relatedHeading}
-          </h2>
-          <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-            {relatedMovies.map((rm) => (
-              <MovieCard key={rm.source + rm.slug} movie={rm} onClick={onSelectMovie} />
-            ))}
+          {/* RIGHT MAIN PANEL: Action Bar (Xem Ngay + Yêu thích + Chia sẻ), Nguồn Phim, Server, Tập Phim, Liên Quan */}
+          <div className="min-w-0 flex-1 space-y-6 lg:pt-24">
+            {/* RoPhim-style Action Bar (No Google update box, no AdBlock badge!) */}
+            <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-white/[0.08] bg-[#121626]/80 p-4 backdrop-blur-xl sm:gap-6 sm:px-6">
+              <button
+                disabled={currentEps.length === 0}
+                onClick={() => {
+                  const foundIdx = saved ? currentEps.findIndex((e) => e.slug === saved.episodeSlug) : -1
+                  const epIdx = foundIdx >= 0 ? foundIdx : 0
+                  const resumeSec = foundIdx >= 0 ? saved?.positionSec || 0 : 0
+                  launchPlay(epIdx, resumeSec)
+                }}
+                className="inline-flex items-center gap-2.5 rounded-full bg-gradient-to-r from-[#F5C451] to-[#F7D57E] px-7 py-3.5 text-sm font-extrabold text-[#0A0A14] shadow-[0_10px_28px_rgba(245,196,81,0.35)] transition hover:brightness-110 active:scale-95 disabled:opacity-40"
+              >
+                <Play size={18} fill="currentColor" />
+                {saved && currentEps.some((e) => e.slug === saved.episodeSlug)
+                  ? `Tiếp tục ${/^tập\s+/i.test(saved.episodeName || '') ? saved.episodeName : `Tập ${saved.episodeName}`}`
+                  : `Xem Ngay (${SOURCE_CODE_MAP[activeSource]})`}
+              </button>
+
+              <div className="flex items-center gap-5">
+                <button
+                  onClick={() => setFav(toggleFavorite({ ...movie, source: activeSource }))}
+                  className={`flex flex-col items-center gap-1 text-xs font-semibold transition active:scale-95 ${
+                    fav ? 'text-red-400' : 'text-white/80 hover:text-white'
+                  }`}
+                >
+                  <Heart size={20} fill={fav ? 'currentColor' : 'none'} />
+                  <span>{fav ? 'Đã thích' : 'Yêu thích'}</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    navigator.clipboard?.writeText(window.location.href).catch(() => {})
+                    setCopiedShare(true)
+                    window.setTimeout(() => setCopiedShare(false), 2000)
+                  }}
+                  className="flex flex-col items-center gap-1 text-xs font-semibold text-white/80 transition hover:text-white active:scale-95"
+                >
+                  {copiedShare ? <Check size={20} className="text-emerald-400" /> : <Share2 size={20} />}
+                  <span>{copiedShare ? 'Đã chép' : 'Chia sẻ'}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Multi-source switcher (strictly matched sources only!) */}
+            <div className="space-y-2.5 rounded-2xl border border-white/[0.08] bg-[#121626]/55 p-4 sm:p-5">
+              <div className="flex items-center gap-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-white/65">
+                  Nguồn Phim (Đã xác minh khớp phim)
+                </h3>
+                {matchingMore && (
+                  <span className="animate-pulse text-[11px] text-[#F5C451]/85">Đang dò thêm nguồn...</span>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    ['vsmov', 'N1', vsmovServers],
+                    ['phimapi', 'N2', phimapiServers],
+                    ['nguonc', 'N3', nguoncServers],
+                    ['motphim', 'N4', motphimServers],
+                    ['cobephim', 'N5', cobephimServers],
+                    ['mephim', 'N6', mephimServers],
+                  ] as const
+                )
+                  .filter(([, , svs]) => svs.length > 0)
+                  .map(([srcKey, code, svs]) => {
+                    const epTotal = svs[0]?.serverData?.length || 0
+                    return (
+                      <button
+                        key={srcKey}
+                        onClick={() => selectSourceTab(srcKey)}
+                        className={`rounded-xl px-3.5 py-2 text-xs font-bold transition-all duration-150 active:scale-95 ${
+                          activeSource === srcKey
+                            ? 'bg-[#F5C451] text-[#0A0A14] shadow-md ring-1 ring-[#F5C451]'
+                            : 'bg-white/10 text-white hover:bg-white/20'
+                        }`}
+                      >
+                        {code} ({epTotal > 1 ? `${epTotal} tập` : `${svs.length} sv`})
+                      </button>
+                    )
+                  })}
+              </div>
+
+              {/* Server switcher */}
+              {servers.length > 0 && (
+                <div className="space-y-2 pt-3">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-white/60">
+                    Chọn Server ({SOURCE_CODE_MAP[activeSource]})
+                  </h3>
+                  <div className="flex flex-wrap gap-2">
+                    {servers.map((sv, idx) => (
+                      <button
+                        key={`${activeSource}-${sv.serverName}-${idx}`}
+                        onClick={() => setSelectedServer(idx)}
+                        className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                          idx === selectedServer
+                            ? 'bg-[#F5C451]/20 text-[#F5C451] ring-1 ring-[#F5C451]'
+                            : 'bg-white/5 text-white/80 hover:bg-white/15'
+                        }`}
+                      >
+                        {sv.serverName}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Episodes Grid */}
+              {(() => {
+                const isSingleFull =
+                  /full/i.test(d.episodeCurrent || '') ||
+                  (currentEps.length <= 1 && currentEps.some((e) => /full/i.test(e.name)))
+                if (currentEps.length === 0 || isSingleFull) return null
+                const CHUNK = 50
+                const q = epSearch.trim().toLowerCase()
+                const epNumOf = (name: string) => {
+                  const m = (name || '').match(/\d+/)
+                  return m ? Number(m[0]) : Number.MAX_SAFE_INTEGER
+                }
+                const sortedWithIdx = currentEps
+                  .map((ep, idx) => ({ ep, idx, num: epNumOf(ep.name) }))
+                  .sort((a, b) => a.num - b.num)
+                const filteredWithIdx = sortedWithIdx.filter(({ ep }) => !q || ep.name.toLowerCase().includes(q))
+                const totalChunks = Math.ceil(sortedWithIdx.length / CHUNK)
+                const safeRange = Math.min(epRangeIdx, Math.max(0, totalChunks - 1))
+                const visibleEps = q
+                  ? filteredWithIdx.slice(0, 60)
+                  : filteredWithIdx.slice(safeRange * CHUNK, (safeRange + 1) * CHUNK)
+
+                return (
+                  <div className="space-y-2.5 border-t border-white/10 pt-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-white/60">
+                        Danh Sách Tập — {SOURCE_CODE_MAP[activeSource]} ({currentEps.length} tập)
+                      </h3>
+                      {currentEps.length > 30 && (
+                        <input
+                          type="text"
+                          value={epSearch}
+                          onChange={(e) => setEpSearch(e.target.value)}
+                          placeholder="Tìm tập..."
+                          className="w-28 rounded-lg border border-white/15 bg-[#0A0A14] px-2.5 py-1 text-xs text-white placeholder-white/40 focus:border-[#F5C451] focus:outline-none"
+                        />
+                      )}
+                    </div>
+                    {totalChunks > 1 && !q && (
+                      <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
+                        {Array.from({ length: totalChunks }).map((_, ci) => {
+                          const start = ci * CHUNK + 1
+                          const end = Math.min((ci + 1) * CHUNK, currentEps.length)
+                          return (
+                            <button
+                              key={ci}
+                              onClick={() => setEpRangeIdx(ci)}
+                              className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                                safeRange === ci
+                                  ? 'bg-[#F5C451] text-[#0A0A14]'
+                                  : 'bg-white/10 text-white/75 hover:bg-white/20'
+                              }`}
+                            >
+                              {start}–{end}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 md:grid-cols-8">
+                      {visibleEps.map(({ ep, idx }) => (
+                        <button
+                          key={`${activeSource}-${ep.slug}-${idx}`}
+                          onClick={() => launchPlay(idx, 0)}
+                          className="rounded-xl bg-[#141724] py-2 text-xs font-semibold text-white ring-1 ring-white/10 transition hover:bg-[#F5C451] hover:text-[#0A0A14]"
+                        >
+                          {ep.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )
+              })()}
+            </div>
+
+            {/* Related Movies Section */}
+            {relatedMovies.length > 0 && onSelectMovie && (
+              <div className="space-y-4 pt-2">
+                <h2 className="border-l-4 border-[#F5C451] pl-3 text-base font-bold text-white sm:text-lg">
+                  {relatedHeading}
+                </h2>
+                <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                  {relatedMovies.map((rm) => (
+                    <MovieCard key={rm.source + rm.slug} movie={rm} onClick={onSelectMovie} />
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
-      )}
+      </div>
     </div>
   )
 }

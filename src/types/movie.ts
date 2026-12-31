@@ -36,6 +36,10 @@ export interface MovieDetail {
   time?: string
   episodeCurrent?: string
   categories: string[]
+  countries?: string[]
+  actors?: string[]
+  directors?: string[]
+  imdbRating?: string
   source: MovieItem['source']
 }
 

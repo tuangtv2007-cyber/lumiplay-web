@@ -87,6 +87,46 @@ function decodeHtml(text: string): string {
     .trim()
 }
 
+function parsePeopleList(raw: unknown): string[] {
+  const arr = Array.isArray(raw)
+    ? raw.map((x) => String(x || '').trim())
+    : typeof raw === 'string'
+      ? raw.split(',').map((x) => x.trim())
+      : []
+  return arr.filter((n) => n.length >= 2 && !/^(đang cập nhật|n\/a|unknown|\.+|-+)$/i.test(n))
+}
+
+const actorPhotoCache = new Map<string, string | null>()
+
+/**
+ * Fetches a real portrait thumbnail for an actor via Wikipedia REST API (en -> vi fallback),
+ * cached in memory for instant reuse with zero API keys needed.
+ */
+export async function fetchActorPhoto(name: string): Promise<string | null> {
+  const clean = name.trim()
+  if (!clean) return null
+  if (actorPhotoCache.has(clean)) return actorPhotoCache.get(clean) ?? null
+  for (const lang of ['en', 'vi']) {
+    try {
+      const slug = encodeURIComponent(clean.replace(/\s+/g, '_'))
+      const res = await fetch(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${slug}`)
+      if (res.ok) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const data = (await res.json()) as any
+        const thumb = data?.thumbnail?.source
+        if (typeof thumb === 'string' && thumb.startsWith('http')) {
+          actorPhotoCache.set(clean, thumb)
+          return thumb
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+  actorPhotoCache.set(clean, null)
+  return null
+}
+
 // ── 1. VSMOV ──────────────────────────────────────────────────────────────
 export async function getVsmovListPaged(type: string, page = 1): Promise<{ items: MovieItem[]; totalPages: number }> {
   if (!isSourceEnabled('vsmov')) return { items: [], totalPages: 1 }
@@ -291,6 +331,16 @@ export async function getVsmovDetail(slug: string): Promise<{ detail: MovieDetai
       episodeCurrent: typeof m.episode_current === 'string' ? m.episode_current : '',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       categories: Array.isArray(m.category) ? m.category.map((c: any) => String(c.name || '')).filter(Boolean) : [],
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      countries: Array.isArray(m.country) ? m.country.map((c: any) => String(c.name || '')).filter(Boolean) : [],
+      actors: parsePeopleList(m.actor),
+      directors: parsePeopleList(m.director),
+      imdbRating:
+        m.tmdb?.vote_average && Number(m.tmdb.vote_average) > 0
+          ? Number(m.tmdb.vote_average).toFixed(1)
+          : m.imdb?.vote_average && Number(m.imdb.vote_average) > 0
+            ? Number(m.imdb.vote_average).toFixed(1)
+            : undefined,
       source: 'vsmov',
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -377,6 +427,16 @@ export async function getPhimApiDetail(slug: string): Promise<{ detail: MovieDet
       episodeCurrent: String(m.episode_current || ''),
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       categories: Array.isArray(m.category) ? m.category.map((c: any) => String(c.name || '')).filter(Boolean) : [],
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      countries: Array.isArray(m.country) ? m.country.map((c: any) => String(c.name || '')).filter(Boolean) : [],
+      actors: parsePeopleList(m.actor),
+      directors: parsePeopleList(m.director),
+      imdbRating:
+        m.tmdb?.vote_average && Number(m.tmdb.vote_average) > 0
+          ? Number(m.tmdb.vote_average).toFixed(1)
+          : m.imdb?.vote_average && Number(m.imdb.vote_average) > 0
+            ? Number(m.imdb.vote_average).toFixed(1)
+            : undefined,
       source: 'phimapi',
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -460,6 +520,8 @@ export async function getNguoncDetail(slug: string): Promise<{ detail: MovieDeta
       time: String(m.time || ''),
       episodeCurrent: String(m.current_episode || ''),
       categories: [],
+      actors: parsePeopleList(m.casts),
+      directors: parsePeopleList(m.director),
       source: 'nguonc',
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

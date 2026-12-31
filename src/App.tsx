@@ -1151,6 +1151,12 @@ export function App() {
             movie={selectedMovie}
             onBack={goBackStep}
             onSelectMovie={openMovie}
+            onSearchActor={(actorName) => {
+              setSelectedMovie(null)
+              setQuery(actorName)
+              setTab('search')
+              navigateUrl(`/tim-kiem?q=${encodeURIComponent(actorName)}`)
+            }}
             onSourceChange={(newSrc) => {
               setSelectedMovie((prev) => (prev ? { ...prev, source: newSrc } : prev))
               const srcParam = newSrc !== 'vsmov' ? `?src=${newSrc}` : ''

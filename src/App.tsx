@@ -55,6 +55,7 @@ import {
   loadSources,
   mergeCloudDataIntoLocal,
   saveSources,
+  withDefaultBackupUrls,
 } from './store/localStore'
 import type { ApiSourceConfig, EpisodeServer, MovieDetail, MovieItem } from './types/movie'
 import { dedupeMovies, formatEpisodeBadge, isUnreleasedMovie, normalizeCompactKey, normalizeVi, updatePageMeta } from './utils/movieUtils'
@@ -401,13 +402,14 @@ export function App() {
     })
     fetchCloudAdminSources().then((remote) => {
       if (remote && remote.length > 0) {
-        // Always ensure built-in N7 (RoPhim) is preserved even if cloud Admin config was saved before v8.0.0
+        // Always ensure built-in N7 (RoPhim) & default backupUrls are preserved even if cloud Admin config was saved earlier
         const merged = [...remote]
         if (!merged.some((s) => s.type === 'rophim' || s.id === 'rophim')) {
-          merged.push({ id: 'rophim', name: 'RoPhim', url: 'https://rophimz.org.vc/', type: 'rophim', enabled: true })
+          merged.push({ id: 'rophim', name: 'RoPhim', url: 'https://rophimz.org.vc/', backupUrls: ['https://rophim.me/'], type: 'rophim', enabled: true })
         }
-        setSources(merged)
-        saveSources(merged)
+        const normalized = withDefaultBackupUrls(merged)
+        setSources(normalized)
+        saveSources(normalized)
       }
     })
   }, [])
@@ -415,7 +417,7 @@ export function App() {
   const downloadMenuRef = useRef<HTMLDivElement>(null)
   const [showTvGuide, setShowTvGuide] = useState(false)
   const [copiedTvCode, setCopiedTvCode] = useState(false)
-  const TV_DOWNLOADER_CODE = 'tinyurl.com/2dmp29yj'
+  const TV_DOWNLOADER_CODE = 'tinyurl.com/23npc44k'
 
   // Close download dropdown when clicking outside or pressing Escape
   useEffect(() => {
@@ -508,9 +510,25 @@ export function App() {
   const [statusMap, setStatusMap] = useState<Record<string, boolean | null>>({})
   const [expandedSrc, setExpandedSrc] = useState<string | null>(null)
   const [editUrl, setEditUrl] = useState('')
+  const [editBackupUrls, setEditBackupUrls] = useState('')
   const [showAddSrc, setShowAddSrc] = useState(false)
   const [newSrcName, setNewSrcName] = useState('')
   const [newSrcUrl, setNewSrcUrl] = useState('')
+  const [newSrcBackups, setNewSrcBackups] = useState('')
+
+  const parseBackupUrlsInput = (raw: string): string[] =>
+    Array.from(
+      new Set(
+        raw
+          .split(/[,\n]+/)
+          .map((u) => u.trim())
+          .filter(Boolean)
+          .map((u) => {
+            const withProto = /^https?:\/\//i.test(u) ? u : `https://${u}`
+            return withProto.endsWith('/') ? withProto : `${withProto}/`
+          })
+      )
+    )
 
   // Pull-to-Refresh state (mobile/tablet touch swipe down at top of page)
   const [pullDist, setPullDist] = useState(0)
@@ -1976,19 +1994,27 @@ export function App() {
                 <input
                   value={newSrcUrl}
                   onChange={(e) => setNewSrcUrl(e.target.value)}
-                  placeholder="Tên miền (VD: https://ophim1.com/)"
+                  placeholder="Tên miền chính (VD: https://ophim1.com/)"
+                  className="w-full rounded-xl border border-white/10 bg-[#0A0A14] px-3 py-2 text-xs text-white focus:border-[#F5C451] focus:outline-none"
+                />
+                <input
+                  value={newSrcBackups}
+                  onChange={(e) => setNewSrcBackups(e.target.value)}
+                  placeholder="Tên miền dự phòng (cách nhau dấu phẩy, không bắt buộc)"
                   className="w-full rounded-xl border border-white/10 bg-[#0A0A14] px-3 py-2 text-xs text-white focus:border-[#F5C451] focus:outline-none"
                 />
                 <button
                   onClick={() => {
                     if (!newSrcUrl.trim()) return
-                    const cleanUrl = newSrcUrl.trim().endsWith('/') ? newSrcUrl.trim() : `${newSrcUrl.trim()}/`
+                    const rawU = /^https?:\/\//i.test(newSrcUrl.trim()) ? newSrcUrl.trim() : `https://${newSrcUrl.trim()}`
+                    const cleanUrl = rawU.endsWith('/') ? rawU : `${rawU}/`
                     const next: ApiSourceConfig[] = [
                       ...sources,
                       {
                         id: `custom_${Date.now()}`,
                         name: newSrcName.trim() || 'Nguồn tùy chỉnh',
                         url: cleanUrl,
+                        backupUrls: parseBackupUrlsInput(newSrcBackups),
                         type: 'vsmov',
                         enabled: true,
                       },
@@ -1998,6 +2024,7 @@ export function App() {
                     saveCloudAdminSources(next)
                     setNewSrcName('')
                     setNewSrcUrl('')
+                    setNewSrcBackups('')
                     setShowAddSrc(false)
                     setSyncMsg(`Đã lưu nguồn mới (N${next.length}) và đồng bộ đám mây!`)
                   }}
@@ -2015,9 +2042,30 @@ export function App() {
                 </p>
 
                 <div className="divide-y divide-white/10 rounded-2xl border border-white/10 bg-[#141826]">
-                  {sources.map((src, srcIdx) => {
+                  {[...sources]
+                    .sort((a, b) => {
+                      const order = (s: ApiSourceConfig) =>
+                        s.id === 'vsmov'
+                          ? 1
+                          : s.id === 'phimapi'
+                            ? 2
+                            : s.id === 'nguonc'
+                              ? 3
+                              : s.id === 'motphim'
+                                ? 4
+                                : s.id === 'cobephim'
+                                  ? 5
+                                  : s.id === 'mephim'
+                                    ? 6
+                                    : s.id === 'rophim'
+                                      ? 7
+                                      : 99
+                      return order(a) - order(b)
+                    })
+                    .map((src, srcIdx) => {
                     const isExp = expandedSrc === src.id
                     const st = statusMap[src.id]
+                    const isBuiltIn = ['vsmov', 'phimapi', 'nguonc', 'motphim', 'cobephim', 'mephim', 'rophim'].includes(src.id)
                     const codeLabel =
                       src.id === 'vsmov'
                         ? 'N1'
@@ -2034,6 +2082,7 @@ export function App() {
                                   : src.id === 'rophim'
                                     ? 'N7'
                                     : `N${srcIdx + 1}`
+                    const backups = (src.backupUrls || []).filter(Boolean)
                     return (
                       <div key={src.id} className="p-3.5">
                         <div className="flex items-center justify-between gap-3">
@@ -2044,6 +2093,7 @@ export function App() {
                               } else {
                                 setExpandedSrc(src.id)
                                 setEditUrl(src.url)
+                                setEditBackupUrls(backups.join(', '))
                               }
                             }}
                             className="min-w-0 flex-1 text-left"
@@ -2059,7 +2109,13 @@ export function App() {
                                 />
                               )}
                             </div>
-                            <p className="truncate text-xs text-white/50">{src.url}</p>
+                            <p className="mt-0.5 truncate text-xs text-white/60">
+                              <span className="text-white/40">Chính:</span> {src.url}
+                            </p>
+                            <p className="mt-0.5 truncate text-[11px] text-[#F5C451]/80">
+                              <span className="text-white/40">Dự phòng:</span>{' '}
+                              {backups.length > 0 ? backups.join(' • ') : <span className="text-white/35">Chưa có</span>}
+                            </p>
                           </button>
                           <button
                             type="button"
@@ -2086,26 +2142,47 @@ export function App() {
                     </div>
 
                     {isExp && (
-                      <div className="mt-3 space-y-2 border-t border-white/10 pt-3">
-                        <input
-                          value={editUrl}
-                          onChange={(e) => setEditUrl(e.target.value)}
-                          className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2 text-xs text-white focus:border-[#F5C451] focus:outline-none"
-                        />
+                      <div className="mt-3 space-y-2.5 border-t border-white/10 pt-3">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-white/55">
+                            Tên miền chính
+                          </label>
+                          <input
+                            value={editUrl}
+                            onChange={(e) => setEditUrl(e.target.value)}
+                            placeholder="https://..."
+                            className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2 text-xs text-white focus:border-[#F5C451] focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-[#F5C451]/80">
+                            Tên miền dự phòng (cách nhau dấu phẩy)
+                          </label>
+                          <input
+                            value={editBackupUrls}
+                            onChange={(e) => setEditBackupUrls(e.target.value)}
+                            placeholder="VD: https://motchillna.net/, https://domain2.com/"
+                            className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2 text-xs text-white focus:border-[#F5C451] focus:outline-none"
+                          />
+                        </div>
                         <div className="flex gap-2">
                           <button
                             onClick={async () => {
                               const raw = editUrl.trim()
                               if (!raw) return
-                              const clean = raw.endsWith('/') ? raw : `${raw}/`
-                              const next = sources.map((s) => (s.id === src.id ? { ...s, url: clean } : s))
+                              const withProto = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`
+                              const clean = withProto.endsWith('/') ? withProto : `${withProto}/`
+                              const nextBackups = parseBackupUrlsInput(editBackupUrls)
+                              const next = sources.map((s) =>
+                                s.id === src.id ? { ...s, url: clean, backupUrls: nextBackups } : s
+                              )
                               setSources(next)
                               saveSources(next)
                               if (authUser?.role === 'admin') {
                                 saveCloudAdminSources(next)
                               }
-                              setSyncMsg(`Đã lưu tên miền mới cho ${src.name} — đang kiểm tra & cập nhật phim...`)
-                              const updated = next.find((s) => s.id === src.id) || { ...src, url: clean }
+                              setSyncMsg(`Đã lưu tên miền chính & dự phòng cho ${src.name} — đang kiểm tra...`)
+                              const updated = next.find((s) => s.id === src.id) || { ...src, url: clean, backupUrls: nextBackups }
                               const probe = await pingOneSource(updated)
                               setStatusMap((prev) => ({ ...prev, [src.id]: probe.ok }))
                               if (probe.ok) {
@@ -2125,7 +2202,7 @@ export function App() {
                                 setSyncNonce((n) => n + 1)
                                 setTimeout(() => setForceFreshFetch(false), 8000)
                               } else {
-                                setSyncMsg(`${src.name}: Đã lưu nhưng tên miền không phản hồi hoặc không có dữ liệu phim!`)
+                                setSyncMsg(`${src.name}: Đã lưu tên miền & dự phòng (tên miền chính hiện chưa phản hồi).`)
                               }
                             }}
                             className="flex-1 rounded-xl bg-[#F5C451] py-2 text-xs font-bold text-[#0A0A14]"
@@ -2161,6 +2238,21 @@ export function App() {
                           >
                             Dò & Kiểm tra
                           </button>
+                          {!isBuiltIn && (
+                            <button
+                              onClick={() => {
+                                const next = sources.filter((s) => s.id !== src.id)
+                                setSources(next)
+                                saveSources(next)
+                                if (authUser?.role === 'admin') saveCloudAdminSources(next)
+                                setExpandedSrc(null)
+                                setSyncMsg(`Đã xóa nguồn tùy chỉnh ${src.name}!`)
+                              }}
+                              className="rounded-xl bg-red-500/15 px-3 py-2 text-xs font-bold text-red-400 hover:bg-red-500/25"
+                            >
+                              Xóa
+                            </button>
+                          )}
                         </div>
                       </div>
                     )}

@@ -74,6 +74,7 @@ export interface ApiSourceConfig {
   id: string
   name: string
   url: string
+  backupUrls?: string[]
   type: MovieItem['source']
   enabled: boolean
 }

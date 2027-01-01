@@ -27,6 +27,18 @@ export function getSourceBase(type: MovieItem['source']): string {
   return defaults[type]
 }
 
+export function getSourceBackupUrls(type: MovieItem['source']): string[] {
+  try {
+    const found = loadSources().find((s) => s.type === type || s.id === type)
+    if (found?.backupUrls?.length) {
+      return found.backupUrls.map((u) => u.trim().replace(/\/+$/, '')).filter(Boolean)
+    }
+  } catch {
+    // ignore
+  }
+  return []
+}
+
 export function isSourceEnabled(type: MovieItem['source']): boolean {
   try {
     const found = loadSources().find((s) => s.type === type || s.id === type)
@@ -698,7 +710,7 @@ const MOTPHIM_MIRRORS = ['https://motphimo.com', 'https://motchillna.net']
 
 async function fetchMotphimWithMirror(path: string, timeoutMs = 5000): Promise<{ html: string; base: string }> {
   const primary = getSourceBase('motphim')
-  const bases = Array.from(new Set([primary, ...MOTPHIM_MIRRORS]))
+  const bases = Array.from(new Set([primary, ...getSourceBackupUrls('motphim'), ...MOTPHIM_MIRRORS]))
   for (const b of bases) {
     try {
       const html = await fetchText(`${b}${path}`, `${b}/`, timeoutMs)

@@ -13,14 +13,22 @@ const KEY_AUTONEXT = 'lumiplay_autonext_'
 const GUEST_HISTORY_TTL_MS = 5 * 60 * 60 * 1000 // 5 hours for guests without account
 
 export const DEFAULT_SOURCES: ApiSourceConfig[] = [
-  { id: 'vsmov', name: 'VSMOV (Chính)', url: 'https://vsmov.com/', type: 'vsmov', enabled: true },
-  { id: 'phimapi', name: 'CineStream (KKPhim)', url: 'https://phimapi.com/', type: 'phimapi', enabled: true },
-  { id: 'nguonc', name: 'NguonC', url: 'https://phim.nguonc.com/', type: 'nguonc', enabled: true },
-  { id: 'motphim', name: 'MotPhim', url: 'https://motphimo.com/', type: 'motphim', enabled: true },
-  { id: 'cobephim', name: 'Cobephim', url: 'https://cobephim.skin/', type: 'cobephim', enabled: true },
-  { id: 'mephim', name: 'MePhim', url: 'https://mephim.cc/', type: 'mephim', enabled: true },
-  { id: 'rophim', name: 'RoPhim', url: 'https://rophimz.org.vc/', type: 'rophim', enabled: true },
+  { id: 'vsmov', name: 'VSMOV (Chính)', url: 'https://vsmov.com/', backupUrls: ['https://phimapi.com/'], type: 'vsmov', enabled: true },
+  { id: 'phimapi', name: 'CineStream (KKPhim)', url: 'https://phimapi.com/', backupUrls: ['https://kkphim1.com/'], type: 'phimapi', enabled: true },
+  { id: 'nguonc', name: 'NguonC', url: 'https://phim.nguonc.com/', backupUrls: [], type: 'nguonc', enabled: true },
+  { id: 'motphim', name: 'MotPhim', url: 'https://motphimo.com/', backupUrls: ['https://motchillna.net/'], type: 'motphim', enabled: true },
+  { id: 'cobephim', name: 'Cobephim', url: 'https://cobephim.skin/', backupUrls: ['https://cobephim.biz/'], type: 'cobephim', enabled: true },
+  { id: 'mephim', name: 'MePhim', url: 'https://mephim.cc/', backupUrls: [], type: 'mephim', enabled: true },
+  { id: 'rophim', name: 'RoPhim', url: 'https://rophimz.org.vc/', backupUrls: ['https://rophim.me/'], type: 'rophim', enabled: true },
 ]
+
+export function withDefaultBackupUrls(list: ApiSourceConfig[]): ApiSourceConfig[] {
+  return list.map((s) => {
+    if (Array.isArray(s.backupUrls)) return s
+    const def = DEFAULT_SOURCES.find((d) => d.id === s.id || d.type === s.type)
+    return { ...s, backupUrls: def?.backupUrls ? [...def.backupUrls] : [] }
+  })
+}
 
 export function loadSources(): ApiSourceConfig[] {
   try {
@@ -35,9 +43,9 @@ export function loadSources(): ApiSourceConfig[] {
       return s
     })
     if (!migrated.some((s) => s.type === 'rophim' || s.id === 'rophim')) {
-      migrated.push({ id: 'rophim', name: 'RoPhim', url: 'https://rophimz.org.vc/', type: 'rophim', enabled: true })
+      migrated.push({ id: 'rophim', name: 'RoPhim', url: 'https://rophimz.org.vc/', backupUrls: ['https://rophim.me/'], type: 'rophim', enabled: true })
     }
-    return migrated
+    return withDefaultBackupUrls(migrated)
   } catch {
     return DEFAULT_SOURCES
   }

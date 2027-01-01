@@ -56,7 +56,7 @@ export function MovieRow({ title, items, onSelect, onSeeAll, priorityFirstRow = 
               movie={m}
               onClick={onSelect}
               compact
-              priority={priorityFirstRow && idx < 6}
+              priority={idx < 6}
             />
           ))}
         </div>

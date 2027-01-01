@@ -401,8 +401,13 @@ export function App() {
     })
     fetchCloudAdminSources().then((remote) => {
       if (remote && remote.length > 0) {
-        setSources(remote)
-        saveSources(remote)
+        // Always ensure built-in N7 (RoPhim) is preserved even if cloud Admin config was saved before v8.0.0
+        const merged = [...remote]
+        if (!merged.some((s) => s.type === 'rophim' || s.id === 'rophim')) {
+          merged.push({ id: 'rophim', name: 'RoPhim', url: 'https://rophimz.org.vc/', type: 'rophim', enabled: true })
+        }
+        setSources(merged)
+        saveSources(merged)
       }
     })
   }, [])
@@ -672,9 +677,7 @@ export function App() {
     const pTrending = pickPage(4)
     const pSeries = pickPage(5)
     const pMovies1 = pickPage(5)
-    const pMovies2 = pMovies1 + 1
     const pAnime1 = pickPage(4)
-    const pAnime2 = pAnime1 + 1
     const pPhimApi = isManualRefresh ? pickPage(4) : 1
     const pNguonc = isManualRefresh ? pickPage(3) : 1
 
@@ -689,10 +692,8 @@ export function App() {
       getVsmovList('thinh-hanh', pTrending),
       getVsmovList('phim-bo', pSeries),
       getVsmovList('phim-le', pMovies1),
-      getVsmovList('phim-le', pMovies2),
       getVsmovCategory('hoat-hinh', pAnime1),
-      getVsmovCategory('hoat-hinh', pAnime2),
-    ]).then(([latest, phimapi, nguonc, motphim, cobephim, mephim, rophim, trending, series, movies1, movies2, anime1, anime2]) => {
+    ]).then(([latest, phimapi, nguonc, motphim, cobephim, mephim, rophim, trending, series, movies1, anime1]) => {
       if (cancelled) return
       // Interleave latest movies across all 7 sources (N1..N7) so every enabled source contributes fresh titles
       const pools = isManualRefresh
@@ -711,11 +712,11 @@ export function App() {
       const cleanTrending = isManualRefresh ? shuffleList(cleanTrendingRaw) : cleanTrendingRaw
       const cleanSeriesRaw = dedupeMovies(series)
       const cleanSeries = isManualRefresh ? shuffleList(cleanSeriesRaw) : cleanSeriesRaw
-      const cleanAnimeRaw = dedupeMovies([...anime1, ...anime2])
+      const cleanAnimeRaw = dedupeMovies(anime1)
       const cleanAnime = isManualRefresh ? shuffleList(cleanAnimeRaw) : cleanAnimeRaw
       const animeKeySet = new Set(cleanAnime.map((a) => normalizeCompactKey(a.originName || a.name)))
       // Keep Phim Lẻ Đặc Sắc diverse (exclude cartoons/animation that belong in Hoạt Hình & Anime)
-      const cleanMoviesRaw = dedupeMovies([...movies1, ...movies2])
+      const cleanMoviesRaw = dedupeMovies(movies1)
         .filter((m) => !animeKeySet.has(normalizeCompactKey(m.originName || m.name)))
       const cleanMovies = isManualRefresh ? shuffleList(cleanMoviesRaw) : cleanMoviesRaw
 
@@ -747,13 +748,15 @@ export function App() {
       const secMovies = pickDistinct(cleanMovies, 14)
       const secAnime = pickDistinct(cleanAnime, 14)
 
-      setHomeSections([
-        { title: 'Mới Cập Nhật', cat: 'phim-moi-cap-nhat', items: secLatest },
-        { title: 'Đang Thịnh Hành', cat: 'thinh-hanh', items: secTrending },
-        { title: 'Phim Bộ Tuyển Chọn', cat: 'phim-bo', items: secSeries },
-        { title: 'Phim Lẻ Đặc Sắc', cat: 'phim-le', items: secMovies },
-        { title: 'Hoạt Hình & Anime', cat: 'hoat-hinh', items: secAnime },
-      ])
+      setHomeSections(
+        [
+          { title: 'Mới Cập Nhật', cat: 'phim-moi-cap-nhat', items: secLatest },
+          { title: 'Đang Thịnh Hành', cat: 'thinh-hanh', items: secTrending },
+          { title: 'Phim Bộ Tuyển Chọn', cat: 'phim-bo', items: secSeries },
+          { title: 'Phim Lẻ Đặc Sắc', cat: 'phim-le', items: secMovies },
+          { title: 'Hoạt Hình & Anime', cat: 'hoat-hinh', items: secAnime },
+        ].filter((s) => s.items.length > 0)
+      )
       setHomeLoading(false)
     })
     return () => {

@@ -140,6 +140,32 @@ export async function fetchActorPhoto(name: string): Promise<string | null> {
   return null
 }
 
+// Helper: NguonC (N3) 3rd-tier failover fetcher when BOTH N1 (VSMOV) & N2 (PhimAPI) fail or rate-limit!
+async function fetchNguoncPaged(path: string, page = 1): Promise<{ items: MovieItem[]; totalPages: number }> {
+  if (!isSourceEnabled('nguonc')) return { items: [], totalPages: 0 }
+  const base = getSourceBase('nguonc')
+  try {
+    const sep = path.includes('?') ? '&' : '?'
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = await fetchJson<any>(`${base}${path}${sep}page=${page}`, '', 6500)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const items: MovieItem[] = (data?.items || []).map((it: any): MovieItem => ({
+      name: String(it.name || ''),
+      originName: String(it.original_name || ''),
+      slug: String(it.slug || ''),
+      posterUrl: fixImg(it.poster_url || it.thumb_url),
+      thumbUrl: fixImg(it.thumb_url || it.poster_url),
+      quality: String(it.quality || 'HD'),
+      episodeCurrent: formatEpisodeBadge(it.current_episode),
+      source: 'nguonc',
+    }))
+    const totalPages = Number(data?.paginate?.total_page) || (items.length > 0 ? 50 : 0)
+    return { items, totalPages }
+  } catch {
+    return { items: [], totalPages: 0 }
+  }
+}
+
 // Helper: PhimAPI v1 list/category fetcher used for automatic multi-source failover when N1 (vsmov.com) is 502/down!
 async function fetchPhimApiV1Paged(path: string, page = 1, limit = 24): Promise<{ items: MovieItem[]; totalPages: number }> {
   if (!isSourceEnabled('phimapi')) return { items: [], totalPages: 0 }
@@ -208,30 +234,44 @@ export async function getVsmovListPaged(type: string, page = 1): Promise<{ items
     }
   }
 
-  // Multi-source automatic failover (N2 PhimAPI + N7 RoPhim + N5 Cobephim + N3 NguonC)
+  // 3-Tier Multi-Source Automatic Failover: N1 (VSMOV) -> N2 (PhimAPI) -> N3 (NguonC) + N7 (RoPhim) + N5 (Cobephim)
   if (cleanType === 'thinh-hanh') {
     const [pa, rp, cb] = await Promise.all([
       fetchPhimApiV1Paged('/v1/api/danh-sach/phim-chieu-rap', page, 24),
       page === 1 ? getRophimLatest() : Promise.resolve([] as MovieItem[]),
       page === 1 ? getCobephimLatest() : Promise.resolve([] as MovieItem[]),
     ])
-    const merged = dedupeMovies([...rp, ...cb, ...pa.items])
-    return { items: merged, totalPages: Math.max(pa.totalPages, merged.length > 0 ? 1 : 0) }
+    let merged = dedupeMovies([...rp, ...cb, ...pa.items])
+    if (merged.length < 8) {
+      const nc = await fetchNguoncPaged('/api/films/danh-sach/phim-dang-chieu', page)
+      merged = dedupeMovies([...merged, ...nc.items])
+    }
+    return { items: merged, totalPages: Math.max(pa.totalPages, merged.length > 0 ? 20 : 0) }
   }
   if (cleanType === 'phim-bo') {
-    return fetchPhimApiV1Paged('/v1/api/danh-sach/phim-bo', page, 24)
+    const pa = await fetchPhimApiV1Paged('/v1/api/danh-sach/phim-bo', page, 24)
+    if (pa.items.length > 0) return pa
+    return fetchNguoncPaged('/api/films/danh-sach/phim-bo', page)
   }
   if (cleanType === 'phim-le') {
-    return fetchPhimApiV1Paged('/v1/api/danh-sach/phim-le', page, 24)
+    const pa = await fetchPhimApiV1Paged('/v1/api/danh-sach/phim-le', page, 24)
+    if (pa.items.length > 0) return pa
+    return fetchNguoncPaged('/api/films/danh-sach/phim-le', page)
   }
   if (cleanType === 'hoat-hinh') {
-    return fetchPhimApiV1Paged('/v1/api/danh-sach/hoat-hinh', page, 24)
+    const pa = await fetchPhimApiV1Paged('/v1/api/danh-sach/hoat-hinh', page, 24)
+    if (pa.items.length > 0) return pa
+    return fetchNguoncPaged('/api/films/the-loai/hoat-hinh', page)
   }
   if (cleanType === 'chieu-rap') {
-    return fetchPhimApiV1Paged('/v1/api/danh-sach/phim-chieu-rap', page, 24)
+    const pa = await fetchPhimApiV1Paged('/v1/api/danh-sach/phim-chieu-rap', page, 24)
+    if (pa.items.length > 0) return pa
+    return fetchNguoncPaged('/api/films/danh-sach/phim-le', page)
   }
   if (cleanType === 'thuyet-minh') {
-    return fetchPhimApiV1Paged('/v1/api/danh-sach/phim-thuyet-minh', page, 24)
+    const pa = await fetchPhimApiV1Paged('/v1/api/danh-sach/phim-thuyet-minh', page, 24)
+    if (pa.items.length > 0) return pa
+    return fetchNguoncPaged('/api/films/danh-sach/phim-bo', page)
   }
   // Default: phim-moi-cap-nhat across N2 + N7 + N3
   const [pa, rp, nc] = await Promise.all([
@@ -280,7 +320,9 @@ export async function getVsmovCategoryPaged(slug: string, page = 1): Promise<{ i
     }
   }
   const paPath = slug === 'hoat-hinh' ? '/v1/api/danh-sach/hoat-hinh' : `/v1/api/the-loai/${slug}`
-  return fetchPhimApiV1Paged(paPath, page, 24)
+  const pa = await fetchPhimApiV1Paged(paPath, page, 24)
+  if (pa.items.length > 0) return pa
+  return fetchNguoncPaged(`/api/films/the-loai/${slug}`, page)
 }
 
 export async function getVsmovCategory(slug: string, page = 1): Promise<MovieItem[]> {

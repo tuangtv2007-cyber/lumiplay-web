@@ -35,11 +35,14 @@ export function MovieCard({ movie, onClick, compact, priority = false }: Props) 
   const isMisleadingSingleEp =
     /^tập\s*[12]$/i.test(rawEp) &&
     /harry potter|avengers|hòn đá phù thủy|hồi kết|vô cực|spider-man|người nhện/i.test(`${movie.name} ${movie.originName || ''}`)
+  const completedMatch = rawEp.match(/hoàn\s*tất\s*\((\d+)\/\d+\)/i)
   const badgeText = isSapChieu
     ? 'Sắp chiếu'
     : isTrailerText || isMisleadingSingleEp || /^full$/i.test(rawEp)
       ? movie.quality || 'HD'
-      : rawEp || movie.quality
+      : completedMatch
+        ? `Full ${completedMatch[1]} tập`
+        : rawEp || movie.quality
 
   return (
     <button

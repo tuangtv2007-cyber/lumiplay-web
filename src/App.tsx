@@ -57,7 +57,7 @@ import {
   saveSources,
   withDefaultBackupUrls,
 } from './store/localStore'
-import type { ApiSourceConfig, EpisodeServer, MovieDetail, MovieItem } from './types/movie'
+import type { ApiSourceConfig, EpisodeServer, MovieDetail, MovieItem, SubSourceItem } from './types/movie'
 import { dedupeMovies, formatEpisodeBadge, isUnreleasedMovie, normalizeCompactKey, normalizeVi, updatePageMeta } from './utils/movieUtils'
 
 type Tab = 'home' | 'browse' | 'search' | 'library' | 'settings' | 'not-found'
@@ -417,7 +417,7 @@ export function App() {
   const downloadMenuRef = useRef<HTMLDivElement>(null)
   const [showTvGuide, setShowTvGuide] = useState(false)
   const [copiedTvCode, setCopiedTvCode] = useState(false)
-  const TV_DOWNLOADER_CODE = 'tinyurl.com/23npc44k'
+  const TV_DOWNLOADER_CODE = 'tinyurl.com/2ynfeoa4'
 
   // Close download dropdown when clicking outside or pressing Escape
   useEffect(() => {
@@ -510,23 +510,28 @@ export function App() {
   const [statusMap, setStatusMap] = useState<Record<string, boolean | null>>({})
   const [expandedSrc, setExpandedSrc] = useState<string | null>(null)
   const [editUrl, setEditUrl] = useState('')
-  const [editBackupUrls, setEditBackupUrls] = useState('')
+  const [editSubSources, setEditSubSources] = useState<SubSourceItem[]>([])
+  const [newSubName, setNewSubName] = useState('')
+  const [newSubUrl, setNewSubUrl] = useState('')
   const [showAddSrc, setShowAddSrc] = useState(false)
   const [newSrcName, setNewSrcName] = useState('')
   const [newSrcUrl, setNewSrcUrl] = useState('')
   const [newSrcBackups, setNewSrcBackups] = useState('')
+
+  const normalizeSingleUrl = (raw: string): string => {
+    const t = raw.trim()
+    if (!t) return ''
+    const withProto = /^https?:\/\//i.test(t) ? t : `https://${t}`
+    return withProto.endsWith('/') ? withProto : `${withProto}/`
+  }
 
   const parseBackupUrlsInput = (raw: string): string[] =>
     Array.from(
       new Set(
         raw
           .split(/[,\n]+/)
-          .map((u) => u.trim())
+          .map((u) => normalizeSingleUrl(u))
           .filter(Boolean)
-          .map((u) => {
-            const withProto = /^https?:\/\//i.test(u) ? u : `https://${u}`
-            return withProto.endsWith('/') ? withProto : `${withProto}/`
-          })
       )
     )
 
@@ -2082,7 +2087,20 @@ export function App() {
                                   : src.id === 'rophim'
                                     ? 'N7'
                                     : `N${srcIdx + 1}`
-                    const backups = (src.backupUrls || []).filter(Boolean)
+                    const subs: SubSourceItem[] =
+                      src.subSources && src.subSources.length > 0
+                        ? src.subSources
+                        : (src.backupUrls || []).filter(Boolean).map((u, i) => ({
+                            id: `sub_${src.id}_${i + 1}`,
+                            name: (() => {
+                              try {
+                                return new URL(u).hostname.replace(/^www\./, '')
+                              } catch {
+                                return u
+                              }
+                            })(),
+                            url: u,
+                          }))
                     return (
                       <div key={src.id} className="p-3.5">
                         <div className="flex items-center justify-between gap-3">
@@ -2093,7 +2111,9 @@ export function App() {
                               } else {
                                 setExpandedSrc(src.id)
                                 setEditUrl(src.url)
-                                setEditBackupUrls(backups.join(', '))
+                                setEditSubSources(subs.map((x) => ({ ...x })))
+                                setNewSubName('')
+                                setNewSubUrl('')
                               }
                             }}
                             className="min-w-0 flex-1 text-left"
@@ -2112,10 +2132,19 @@ export function App() {
                             <p className="mt-0.5 truncate text-xs text-white/60">
                               <span className="text-white/40">Chính:</span> {src.url}
                             </p>
-                            <p className="mt-0.5 truncate text-[11px] text-[#F5C451]/80">
-                              <span className="text-white/40">Dự phòng:</span>{' '}
-                              {backups.length > 0 ? backups.join(' • ') : <span className="text-white/35">Chưa có</span>}
-                            </p>
+                            {subs.length > 0 ? (
+                              <div className="mt-1 space-y-0.5">
+                                {subs.map((sub) => (
+                                  <p key={sub.id} className="truncate text-[11px] text-[#F5C451]/85">
+                                    <span className="text-white/40">↳ Nguồn phụ:</span>{' '}
+                                    <span className="font-semibold text-[#F5C451]">{sub.name}</span>{' '}
+                                    <span className="text-white/50">({sub.url})</span>
+                                  </p>
+                                ))}
+                              </div>
+                            ) : (
+                              <p className="mt-0.5 text-[11px] text-white/35">↳ Nguồn phụ: Chưa có</p>
+                            )}
                           </button>
                           <button
                             type="button"
@@ -2142,7 +2171,7 @@ export function App() {
                     </div>
 
                     {isExp && (
-                      <div className="mt-3 space-y-2.5 border-t border-white/10 pt-3">
+                      <div className="mt-3 space-y-3 border-t border-white/10 pt-3">
                         <div>
                           <label className="mb-1 block text-[11px] font-semibold text-white/55">
                             Tên miền chính
@@ -2154,35 +2183,133 @@ export function App() {
                             className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2 text-xs text-white focus:border-[#F5C451] focus:outline-none"
                           />
                         </div>
-                        <div>
-                          <label className="mb-1 block text-[11px] font-semibold text-[#F5C451]/80">
-                            Tên miền dự phòng (cách nhau dấu phẩy)
-                          </label>
-                          <input
-                            value={editBackupUrls}
-                            onChange={(e) => setEditBackupUrls(e.target.value)}
-                            placeholder="VD: https://motchillna.net/, https://domain2.com/"
-                            className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2 text-xs text-white focus:border-[#F5C451] focus:outline-none"
-                          />
+
+                        {/* Danh sách nguồn phụ của nguồn gốc này */}
+                        <div className="space-y-2 rounded-xl border border-white/10 bg-[#0D101B] p-3">
+                          <p className="text-[11px] font-bold text-[#F5C451]">
+                            Nguồn phụ của {src.name} ({editSubSources.length})
+                          </p>
+
+                          {editSubSources.map((sub, sIdx) => (
+                            <div key={sub.id} className="grid grid-cols-1 gap-1.5 sm:grid-cols-[1fr_1.4fr_auto]">
+                              <input
+                                value={sub.name}
+                                onChange={(e) =>
+                                  setEditSubSources((prev) =>
+                                    prev.map((item, i) => (i === sIdx ? { ...item, name: e.target.value } : item))
+                                  )
+                                }
+                                placeholder="Tên nguồn phụ (VD: Motchill)"
+                                className="rounded-lg border border-white/15 bg-[#0A0A14] px-2.5 py-1.5 text-xs text-white focus:border-[#F5C451] focus:outline-none"
+                              />
+                              <input
+                                value={sub.url}
+                                onChange={(e) =>
+                                  setEditSubSources((prev) =>
+                                    prev.map((item, i) => (i === sIdx ? { ...item, url: e.target.value } : item))
+                                  )
+                                }
+                                placeholder="https://motchillna.net/"
+                                className="rounded-lg border border-white/15 bg-[#0A0A14] px-2.5 py-1.5 text-xs text-white focus:border-[#F5C451] focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setEditSubSources((prev) => prev.filter((_, i) => i !== sIdx))}
+                                className="rounded-lg bg-red-500/15 px-2.5 py-1.5 text-xs font-bold text-red-400 hover:bg-red-500/25"
+                                title="Xóa nguồn phụ này"
+                              >
+                                Xóa
+                              </button>
+                            </div>
+                          ))}
+
+                          {/* Thêm nguồn phụ mới */}
+                          <div className="grid grid-cols-1 gap-1.5 border-t border-white/10 pt-2 sm:grid-cols-[1fr_1.4fr_auto]">
+                            <input
+                              value={newSubName}
+                              onChange={(e) => setNewSubName(e.target.value)}
+                              placeholder="+ Tên nguồn phụ mới..."
+                              className="rounded-lg border border-dashed border-white/20 bg-[#0A0A14] px-2.5 py-1.5 text-xs text-white focus:border-[#F5C451] focus:outline-none"
+                            />
+                            <input
+                              value={newSubUrl}
+                              onChange={(e) => setNewSubUrl(e.target.value)}
+                              placeholder="Tên miền nguồn phụ (https://...)"
+                              className="rounded-lg border border-dashed border-white/20 bg-[#0A0A14] px-2.5 py-1.5 text-xs text-white focus:border-[#F5C451] focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const cleanSubUrl = normalizeSingleUrl(newSubUrl)
+                                if (!cleanSubUrl) return
+                                const label =
+                                  newSubName.trim() ||
+                                  (() => {
+                                    try {
+                                      return new URL(cleanSubUrl).hostname.replace(/^www\./, '')
+                                    } catch {
+                                      return 'Nguồn phụ'
+                                    }
+                                  })()
+                                setEditSubSources((prev) => [
+                                  ...prev,
+                                  { id: `sub_${Date.now()}`, name: label, url: cleanSubUrl },
+                                ])
+                                setNewSubName('')
+                                setNewSubUrl('')
+                              }}
+                              className="rounded-lg bg-[#F5C451]/20 px-3 py-1.5 text-xs font-bold text-[#F5C451] ring-1 ring-[#F5C451]/40 hover:bg-[#F5C451] hover:text-[#0A0A14]"
+                            >
+                              + Thêm
+                            </button>
+                          </div>
                         </div>
+
                         <div className="flex gap-2">
                           <button
                             onClick={async () => {
-                              const raw = editUrl.trim()
-                              if (!raw) return
-                              const withProto = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`
-                              const clean = withProto.endsWith('/') ? withProto : `${withProto}/`
-                              const nextBackups = parseBackupUrlsInput(editBackupUrls)
+                              const clean = normalizeSingleUrl(editUrl)
+                              if (!clean) return
+                              const pendingSubUrl = normalizeSingleUrl(newSubUrl)
+                              const combinedSubs: SubSourceItem[] = [
+                                ...editSubSources,
+                                ...(pendingSubUrl
+                                  ? [
+                                      {
+                                        id: `sub_${Date.now()}`,
+                                        name: newSubName.trim() || pendingSubUrl.replace(/^https?:\/\/|\/+$/g, ''),
+                                        url: pendingSubUrl,
+                                      },
+                                    ]
+                                  : []),
+                              ]
+                                .map((item) => ({
+                                  ...item,
+                                  name: item.name.trim() || item.url.replace(/^https?:\/\/|\/+$/g, ''),
+                                  url: normalizeSingleUrl(item.url),
+                                }))
+                                .filter((item) => Boolean(item.url))
+                              const nextBackups = Array.from(new Set(combinedSubs.map((x) => x.url)))
                               const next = sources.map((s) =>
-                                s.id === src.id ? { ...s, url: clean, backupUrls: nextBackups } : s
+                                s.id === src.id
+                                  ? { ...s, url: clean, subSources: combinedSubs, backupUrls: nextBackups }
+                                  : s
                               )
                               setSources(next)
+                              setEditSubSources(combinedSubs)
+                              setNewSubName('')
+                              setNewSubUrl('')
                               saveSources(next)
                               if (authUser?.role === 'admin') {
                                 saveCloudAdminSources(next)
                               }
-                              setSyncMsg(`Đã lưu tên miền chính & dự phòng cho ${src.name} — đang kiểm tra...`)
-                              const updated = next.find((s) => s.id === src.id) || { ...src, url: clean, backupUrls: nextBackups }
+                              setSyncMsg(`Đã lưu nguồn chính & ${combinedSubs.length} nguồn phụ cho ${src.name} — đang kiểm tra...`)
+                              const updated = next.find((s) => s.id === src.id) || {
+                                ...src,
+                                url: clean,
+                                subSources: combinedSubs,
+                                backupUrls: nextBackups,
+                              }
                               const probe = await pingOneSource(updated)
                               setStatusMap((prev) => ({ ...prev, [src.id]: probe.ok }))
                               if (probe.ok) {
@@ -2202,7 +2329,7 @@ export function App() {
                                 setSyncNonce((n) => n + 1)
                                 setTimeout(() => setForceFreshFetch(false), 8000)
                               } else {
-                                setSyncMsg(`${src.name}: Đã lưu tên miền & dự phòng (tên miền chính hiện chưa phản hồi).`)
+                                setSyncMsg(`${src.name}: Đã lưu nguồn chính & nguồn phụ (tên miền chính hiện chưa phản hồi).`)
                               }
                             }}
                             className="flex-1 rounded-xl bg-[#F5C451] py-2 text-xs font-bold text-[#0A0A14]"

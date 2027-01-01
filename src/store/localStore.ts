@@ -13,20 +13,99 @@ const KEY_AUTONEXT = 'lumiplay_autonext_'
 const GUEST_HISTORY_TTL_MS = 5 * 60 * 60 * 1000 // 5 hours for guests without account
 
 export const DEFAULT_SOURCES: ApiSourceConfig[] = [
-  { id: 'vsmov', name: 'VSMOV (Chính)', url: 'https://vsmov.com/', backupUrls: ['https://phimapi.com/'], type: 'vsmov', enabled: true },
-  { id: 'phimapi', name: 'CineStream (KKPhim)', url: 'https://phimapi.com/', backupUrls: ['https://kkphim1.com/'], type: 'phimapi', enabled: true },
-  { id: 'nguonc', name: 'NguonC', url: 'https://phim.nguonc.com/', backupUrls: [], type: 'nguonc', enabled: true },
-  { id: 'motphim', name: 'MotPhim', url: 'https://motphimo.com/', backupUrls: ['https://motchillna.net/'], type: 'motphim', enabled: true },
-  { id: 'cobephim', name: 'Cobephim', url: 'https://cobephim.skin/', backupUrls: ['https://cobephim.biz/'], type: 'cobephim', enabled: true },
-  { id: 'mephim', name: 'MePhim', url: 'https://mephim.cc/', backupUrls: [], type: 'mephim', enabled: true },
-  { id: 'rophim', name: 'RoPhim', url: 'https://rophimz.org.vc/', backupUrls: ['https://rophim.me/'], type: 'rophim', enabled: true },
+  {
+    id: 'vsmov',
+    name: 'VSMOV (Chính)',
+    url: 'https://vsmov.com/',
+    backupUrls: ['https://phimapi.com/'],
+    subSources: [{ id: 'sub_vsmov_1', name: 'PhimAPI (Dự phòng)', url: 'https://phimapi.com/' }],
+    type: 'vsmov',
+    enabled: true,
+  },
+  {
+    id: 'phimapi',
+    name: 'CineStream (KKPhim)',
+    url: 'https://phimapi.com/',
+    backupUrls: ['https://kkphim1.com/'],
+    subSources: [{ id: 'sub_phimapi_1', name: 'KKPhim Mirror', url: 'https://kkphim1.com/' }],
+    type: 'phimapi',
+    enabled: true,
+  },
+  {
+    id: 'nguonc',
+    name: 'NguonC',
+    url: 'https://phim.nguonc.com/',
+    backupUrls: [],
+    subSources: [],
+    type: 'nguonc',
+    enabled: true,
+  },
+  {
+    id: 'motphim',
+    name: 'MotPhim',
+    url: 'https://motphimo.com/',
+    backupUrls: ['https://motchillna.net/'],
+    subSources: [{ id: 'sub_motphim_1', name: 'Motchill', url: 'https://motchillna.net/' }],
+    type: 'motphim',
+    enabled: true,
+  },
+  {
+    id: 'cobephim',
+    name: 'Cobephim',
+    url: 'https://cobephim.skin/',
+    backupUrls: ['https://cobephim.biz/'],
+    subSources: [{ id: 'sub_cobephim_1', name: 'Cobephim Biz', url: 'https://cobephim.biz/' }],
+    type: 'cobephim',
+    enabled: true,
+  },
+  {
+    id: 'mephim',
+    name: 'MePhim',
+    url: 'https://mephim.cc/',
+    backupUrls: [],
+    subSources: [],
+    type: 'mephim',
+    enabled: true,
+  },
+  {
+    id: 'rophim',
+    name: 'RoPhim',
+    url: 'https://rophimz.org.vc/',
+    backupUrls: ['https://rophim.me/'],
+    subSources: [{ id: 'sub_rophim_1', name: 'RoPhim Me', url: 'https://rophim.me/' }],
+    type: 'rophim',
+    enabled: true,
+  },
 ]
+
+function hostLabel(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return url
+  }
+}
 
 export function withDefaultBackupUrls(list: ApiSourceConfig[]): ApiSourceConfig[] {
   return list.map((s) => {
-    if (Array.isArray(s.backupUrls)) return s
     const def = DEFAULT_SOURCES.find((d) => d.id === s.id || d.type === s.type)
-    return { ...s, backupUrls: def?.backupUrls ? [...def.backupUrls] : [] }
+    let subSources = Array.isArray(s.subSources) ? s.subSources : undefined
+    if (!subSources) {
+      if (Array.isArray(s.backupUrls) && s.backupUrls.length > 0) {
+        subSources = s.backupUrls.map((u, i) => {
+          const defMatch = def?.subSources?.find((ds) => ds.url.replace(/\/+$/, '') === u.replace(/\/+$/, ''))
+          return {
+            id: defMatch?.id || `sub_${s.id}_${i + 1}`,
+            name: defMatch?.name || hostLabel(u),
+            url: u,
+          }
+        })
+      } else {
+        subSources = def?.subSources ? def.subSources.map((x) => ({ ...x })) : []
+      }
+    }
+    const backupUrls = subSources.map((x) => x.url).filter(Boolean)
+    return { ...s, subSources, backupUrls }
   })
 }
 

@@ -70,11 +70,18 @@ export interface WatchHistoryItem {
   updatedAt: number
 }
 
+export interface SubSourceItem {
+  id: string
+  name: string
+  url: string
+}
+
 export interface ApiSourceConfig {
   id: string
   name: string
   url: string
   backupUrls?: string[]
+  subSources?: SubSourceItem[]
   type: MovieItem['source']
   enabled: boolean
 }

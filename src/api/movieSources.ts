@@ -30,9 +30,9 @@ export function getSourceBase(type: MovieItem['source']): string {
 export function getSourceBackupUrls(type: MovieItem['source']): string[] {
   try {
     const found = loadSources().find((s) => s.type === type || s.id === type)
-    if (found?.backupUrls?.length) {
-      return found.backupUrls.map((u) => u.trim().replace(/\/+$/, '')).filter(Boolean)
-    }
+    const fromSubs = found?.subSources?.map((x) => x.url.trim().replace(/\/+$/, '')).filter(Boolean) || []
+    const fromBackups = found?.backupUrls?.map((u) => u.trim().replace(/\/+$/, '')).filter(Boolean) || []
+    return Array.from(new Set([...fromSubs, ...fromBackups]))
   } catch {
     // ignore
   }

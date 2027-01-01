@@ -66,7 +66,7 @@ async function fetchText(url: string, referer = '', timeoutMs = 10000): Promise<
   return res.text()
 }
 
-const BLOCKED_IMG_HOSTS = /vsmov\.com|phimimg\.com|motphimo\.com|cobephim\.skin|static\.clubc\.org|icdn\.darkbytes\.xyz|cdn\.phimsrv\.com|rophimz\.org\.vc|phim\.nguonc\.com/i
+const BLOCKED_IMG_HOSTS = /vsmov\.com|phimimg\.com|motphimo\.com|motchillna\.net|cobephim\.skin|static\.clubc\.org|icdn\.darkbytes\.xyz|cdn\.phimsrv\.com|rophimz\.org\.vc|phim\.nguonc\.com/i
 
 function fixImg(raw: unknown, prefix = ''): string {
   if (typeof raw !== 'string' || !raw.trim()) return ''
@@ -652,12 +652,29 @@ function parseMotphimCards(html: string, base: string, limit = 16): MovieItem[] 
   return out
 }
 
+const MOTPHIM_MIRRORS = ['https://motphimo.com', 'https://motchillna.net']
+
+async function fetchMotphimWithMirror(path: string, timeoutMs = 5000): Promise<{ html: string; base: string }> {
+  const primary = getSourceBase('motphim')
+  const bases = Array.from(new Set([primary, ...MOTPHIM_MIRRORS]))
+  for (const b of bases) {
+    try {
+      const html = await fetchText(`${b}${path}`, `${b}/`, timeoutMs)
+      if (html && (html.includes('/phim/') || html.includes('/xem-phim/'))) {
+        return { html, base: b }
+      }
+    } catch {
+      // try next mirror
+    }
+  }
+  return { html: '', base: primary }
+}
+
 export async function getMotphimLatest(): Promise<MovieItem[]> {
   if (!isSourceEnabled('motphim')) return []
-  const base = getSourceBase('motphim')
   try {
-    const html = await fetchText(`${base}/`, `${base}/`)
-    return parseMotphimCards(html, base, 12)
+    const { html, base } = await fetchMotphimWithMirror('/')
+    return html ? parseMotphimCards(html, base, 12) : []
   } catch {
     return []
   }
@@ -665,19 +682,18 @@ export async function getMotphimLatest(): Promise<MovieItem[]> {
 
 export async function searchMotphim(keyword: string): Promise<MovieItem[]> {
   if (!isSourceEnabled('motphim')) return []
-  const base = getSourceBase('motphim')
   try {
-    const html = await fetchText(`${base}/?s=${encodeURIComponent(keyword)}`, `${base}/`)
-    return parseMotphimCards(html, base, 20)
+    const { html, base } = await fetchMotphimWithMirror(`/?s=${encodeURIComponent(keyword)}`)
+    return html ? parseMotphimCards(html, base, 20) : []
   } catch {
     return []
   }
 }
 
 export async function getMotphimDetail(slug: string): Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }> {
-  const base = getSourceBase('motphim')
   try {
-    const html = await fetchText(`${base}/phim/${slug}/`, `${base}/`)
+    const { html, base } = await fetchMotphimWithMirror(`/phim/${slug}/`)
+    if (!html) return { detail: null, servers: [] }
     const title = decodeHtml(html.match(/<meta property="og:title" content="([^"]+)"/)?.[1] || slug)
       .split(' - Motphim')[0]
       .split(' | ')[0]

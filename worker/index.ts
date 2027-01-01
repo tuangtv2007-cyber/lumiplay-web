@@ -16,6 +16,7 @@ const ROPHIM_XOR_KEY = 'mySecretKey2024'
 const COBEPHIM_BASE = 'https://cobephim.skin'
 const COBEPHIM_API = 'https://egluy2hhb21vaw5ndw9pbmhl.darkbytes.xyz/api/v1'
 const COBEPHIM_EMBED_ORIGIN = 'https://egluy2hhb21vaw5ndw9pbmhl.darkbytes.xyz'
+const MOTPHIM_MIRRORS = ['https://motphimo.com', 'https://motchillna.net']
 
 type EdgeSourceKey = 'vsmov' | 'phimapi' | 'nguonc' | 'motphim' | 'cobephim' | 'mephim' | 'rophim'
 
@@ -408,8 +409,16 @@ async function edgeNguoncDetail(slug: string): Promise<{ detail: EdgeMovieDetail
 }
 
 async function edgeMotphimDetail(slug: string): Promise<{ detail: EdgeMovieDetail | null; servers: EdgeEpisodeServer[] }> {
-  const base = 'https://motphimo.com'
-  const html = await fetchEdgeText(`${base}/phim/${slug}/`, `${base}/`, 3200)
+  let html: string | null = null
+  let base = MOTPHIM_MIRRORS[0]
+  for (const mirror of MOTPHIM_MIRRORS) {
+    const h = await fetchEdgeText(`${mirror}/phim/${slug}/`, `${mirror}/`, 3000)
+    if (h && h.includes('/xem-phim/')) {
+      html = h
+      base = mirror
+      break
+    }
+  }
   if (!html) return { detail: null, servers: [] }
   const title = decodeHtml(html.match(/<meta property="og:title" content="([^"]+)"/)?.[1] || slug)
     .split(' - Motphim')[0]
@@ -768,7 +777,14 @@ async function handleMovieBundle(request: Request, url: URL, ctx?: WorkerCtx): P
   )
   tasks.push(
     resolveClassic('motphim', directMotphimP, edgeMotphimDetail, async (q) => {
-      const html = await fetchEdgeText(`https://motphimo.com/?s=${encodeURIComponent(q)}`, 'https://motphimo.com/', 3000)
+      let html: string | null = null
+      for (const mirror of MOTPHIM_MIRRORS) {
+        const h = await fetchEdgeText(`${mirror}/?s=${encodeURIComponent(q)}`, `${mirror}/`, 2800)
+        if (h && h.includes('/phim/')) {
+          html = h
+          break
+        }
+      }
       if (!html) return []
       const out: { name: string; slug: string }[] = []
       const seen = new Set<string>()
@@ -997,10 +1013,19 @@ async function handleResolveStream(url: URL): Promise<Response> {
     return jsonResp({ m3u8Url, embedUrl: embed, referer: `${COBEPHIM_BASE}/`, subtitles })
   }
 
-  // 3. N4 MotPhim: /xem-phim/
+  // 3. N4 MotPhim: /xem-phim/ (with automatic motphimo.com <-> motchillna.net mirror failover)
   if (embed.includes('/xem-phim/')) {
-    const mpRef = 'https://motphimo.com/'
-    const html = await fetchEdgeText(embed, mpRef, 4500)
+    let mpRef = 'https://motphimo.com/'
+    let html = await fetchEdgeText(embed, mpRef, 4000)
+    if (!html || !html.includes('.m3u8')) {
+      const altUrl = embed.includes('motphimo.com')
+        ? embed.replace('motphimo.com', 'motchillna.net')
+        : embed.replace('motchillna.net', 'motphimo.com')
+      if (altUrl !== embed) {
+        mpRef = altUrl.includes('motchillna.net') ? 'https://motchillna.net/' : 'https://motphimo.com/'
+        html = await fetchEdgeText(altUrl, mpRef, 4000)
+      }
+    }
     if (!html) return jsonResp({ m3u8Url: null, embedUrl: embed, referer: mpRef, subtitles: [] })
     const m3u8s = Array.from(html.matchAll(/data-link="(https?:\/\/[^"]+\.m3u8[^"]*)"/g)).map((m) => m[1])
     const m3u8Url = m3u8s.find((u) => !u.includes('streamvsmov')) || m3u8s[0] || null

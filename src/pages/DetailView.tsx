@@ -13,7 +13,7 @@ import {
 import { isFavorite, loadHistory, toggleFavorite } from '../store/localStore'
 import { MovieCard } from '../components/MovieCard'
 import type { EpisodeServer, MovieDetail, MovieItem } from '../types/movie'
-import { dedupeMovies, updatePageMeta } from '../utils/movieUtils'
+import { dedupeMovies, formatEpisodeBadge, updatePageMeta } from '../utils/movieUtils'
 
 export type SourceKey = MovieItem['source']
 
@@ -700,7 +700,7 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
               >
                 <Play size={18} fill="currentColor" />
                 {saved && currentEps.some((e) => e.slug === saved.episodeSlug)
-                  ? `Tiếp tục ${/^tập\s+/i.test(saved.episodeName || '') ? saved.episodeName : `Tập ${saved.episodeName}`}`
+                  ? `Tiếp tục ${formatEpisodeBadge(saved.episodeName) || 'Xem'}`
                   : `Xem Ngay (${SOURCE_CODE_MAP[activeSource]})`}
               </button>
 

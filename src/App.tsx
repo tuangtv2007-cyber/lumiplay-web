@@ -57,7 +57,7 @@ import {
   saveSources,
 } from './store/localStore'
 import type { ApiSourceConfig, EpisodeServer, MovieDetail, MovieItem } from './types/movie'
-import { dedupeMovies, isUnreleasedMovie, normalizeCompactKey, normalizeVi, updatePageMeta } from './utils/movieUtils'
+import { dedupeMovies, formatEpisodeBadge, isUnreleasedMovie, normalizeCompactKey, normalizeVi, updatePageMeta } from './utils/movieUtils'
 
 type Tab = 'home' | 'browse' | 'search' | 'library' | 'settings' | 'not-found'
 
@@ -1891,10 +1891,17 @@ export function App() {
                     }
                     className="flex w-full items-center gap-3 rounded-xl bg-[#141724] p-2.5 text-left ring-1 ring-white/10 hover:ring-[#F5C451]"
                   >
-                    <img src={h.posterUrl} alt={h.name} className="h-16 w-12 rounded-lg object-cover" />
+                    <img
+                      src={h.posterUrl}
+                      alt={h.name}
+                      onError={(e) => {
+                        e.currentTarget.src = '/icon-512.png'
+                      }}
+                      className="h-16 w-12 rounded-lg bg-[#1C2136] object-cover"
+                    />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-bold text-white">{h.name}</p>
-                      <p className="text-xs text-[#F5C451]">Tập {h.episodeName}</p>
+                      <p className="text-xs text-[#F5C451]">{formatEpisodeBadge(h.episodeName) || 'Xem tiếp'}</p>
                     </div>
                   </button>
                 ))}

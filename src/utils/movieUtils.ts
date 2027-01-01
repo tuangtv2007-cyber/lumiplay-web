@@ -25,10 +25,28 @@ const SOURCE_PRIORITY: Record<MovieItem['source'], number> = {
   mephim: 1,
 }
 
+export function formatEpisodeBadge(raw: unknown): string {
+  const s = String(raw || '').trim()
+  if (!s) return ''
+  if (/^(?:tập|tap|hoàn|hoan|full|sắp|sap)/i.test(s)) return s
+  if (/^\d+/.test(s)) return `Tập ${s}`
+  return s
+}
+
 function scoreMovie(m: MovieItem): number {
   let score = SOURCE_PRIORITY[m.source] || 0
-  if (m.posterUrl && !m.posterUrl.includes('undefined')) score += 10
-  if (m.thumbUrl && !m.thumbUrl.includes('undefined')) score += 4
+  const hasLivePoster =
+    Boolean(m.posterUrl) &&
+    !m.posterUrl.includes('undefined') &&
+    !m.posterUrl.includes('cdn.phimsrv.com')
+  if (hasLivePoster) {
+    score += 14
+    // Prefer ultra-reliable image CDNs (TMDB, PhimImg, ClubC, NguonC) over vsmov storage during upstream outages
+    if (/phimimg\.com|tmdb\.org|clubc\.org|nguonc\.com/i.test(m.posterUrl)) {
+      score += 5
+    }
+  }
+  if (m.thumbUrl && !m.thumbUrl.includes('undefined') && !m.thumbUrl.includes('cdn.phimsrv.com')) score += 4
   if (m.originName && m.originName.trim()) score += 3
   if (m.year && m.year > 1900) score += 2
   if (m.episodeCurrent && m.episodeCurrent.trim() && !/trailer|sắp chiếu/i.test(m.episodeCurrent)) score += 4

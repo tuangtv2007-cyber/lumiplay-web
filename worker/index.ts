@@ -97,6 +97,14 @@ function fixImg(raw: unknown, prefix = ''): string {
   return s
 }
 
+function formatEpisodeBadge(raw: unknown): string {
+  const s = String(raw || '').trim()
+  if (!s) return ''
+  if (/^(?:tập|tap|hoàn|hoan|full|sắp|sap)/i.test(s)) return s
+  if (/^\d+/.test(s)) return `Tập ${s}`
+  return s
+}
+
 function parsePeopleList(raw: unknown): string[] {
   const arr = Array.isArray(raw)
     ? raw.map((x) => String(x || '').trim())
@@ -534,7 +542,7 @@ async function edgeJsonMovieWithEpisodes(
     quality: String(matched.quality || 'HD'),
     lang: String(matched.lang || 'Vietsub'),
     time: String(matched.episode_time || ''),
-    episodeCurrent: matched.latestEpisodes?.[0]?.name ? `Tập ${matched.latestEpisodes[0].name}` : '',
+    episodeCurrent: formatEpisodeBadge(matched.latestEpisodes?.[0]?.name || matched.episode_current),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     categories: Array.isArray(matched.categories) ? matched.categories.map((c: any) => String(c.name || c || '')).filter(Boolean) : [],
     imdbRating:
@@ -577,7 +585,8 @@ async function handleMovieBundle(request: Request, url: URL, ctx?: WorkerCtx): P
   const directMotphimP = edgeMotphimDetail(src === 'motphim' ? slug : baseSlug)
   const directMephimP = edgeMephimDetail(src === 'mephim' ? slug : baseSlug)
 
-  // Determine primary detail ASAP
+  // Determine primary detail ASAP — with automatic failover if requested primary source (e.g. N1 vsmov 502) is down!
+  let effectivePrimarySrc: EdgeSourceKey = src
   let primaryRes: { detail: EdgeMovieDetail | null; servers: EdgeEpisodeServer[] } = { detail: null, servers: [] }
   if (src === 'vsmov') primaryRes = await directVsmovP
   else if (src === 'phimapi') primaryRes = await directPhimApiP
@@ -592,6 +601,38 @@ async function handleMovieBundle(request: Request, url: URL, ctx?: WorkerCtx): P
       slug: baseSlug,
       year: hintYear,
     })
+  }
+
+  // Failover promotion: if primaryRes failed (e.g. vsmov.com HTTP 502), promote N2 -> N3 -> N4 -> N7 -> N5 immediately!
+  if (!primaryRes.detail) {
+    const fallbackCandidates: [EdgeSourceKey, Promise<{ detail: EdgeMovieDetail | null; servers: EdgeEpisodeServer[] }>][] = [
+      ['phimapi', directPhimApiP],
+      ['nguonc', directNguoncP],
+      ['motphim', directMotphimP],
+      ['vsmov', directVsmovP],
+    ]
+    for (const [candKey, candP] of fallbackCandidates) {
+      if (candKey === src) continue
+      const candRes = await candP
+      if (candRes.detail && candRes.servers.length > 0) {
+        primaryRes = candRes
+        effectivePrimarySrc = candKey
+        break
+      }
+    }
+    if (!primaryRes.detail) {
+      const initTerms = Array.from(new Set([hintName, hintOrigin, baseSlug.replace(/-/g, ' ')].filter((t) => t.length >= 2)))
+      const rpTry = await edgeJsonMovieWithEpisodes('rophim', initTerms, {
+        name: hintName || baseSlug.replace(/-/g, ' '),
+        originName: hintOrigin,
+        slug: baseSlug,
+        year: hintYear,
+      })
+      if (rpTry.detail && rpTry.servers.length > 0) {
+        primaryRes = rpTry
+        effectivePrimarySrc = 'rophim'
+      }
+    }
   }
 
   const primaryDetail: EdgeMovieDetail = primaryRes.detail || {
@@ -637,8 +678,8 @@ async function handleMovieBundle(request: Request, url: URL, ctx?: WorkerCtx): P
     mephim: [],
     rophim: [],
   }
-  if (primaryRes.detail) details[src] = primaryRes.detail
-  sources[src] = primaryRes.servers
+  if (primaryRes.detail) details[effectivePrimarySrc] = primaryRes.detail
+  if (primaryRes.servers.length > 0) sources[effectivePrimarySrc] = primaryRes.servers
 
   const verify = (res: { detail: EdgeMovieDetail | null; servers: EdgeEpisodeServer[] }, candSlug: string) => {
     if (!res.detail || res.servers.length === 0) return false
@@ -660,7 +701,7 @@ async function handleMovieBundle(request: Request, url: URL, ctx?: WorkerCtx): P
     getBySlug: (sl: string) => Promise<{ detail: EdgeMovieDetail | null; servers: EdgeEpisodeServer[] }>,
     searchByTerm: (q: string) => Promise<{ name: string; originName?: string; slug: string; year?: number }[]>
   ) => {
-    if (sKey === src) return
+    if (sKey === effectivePrimarySrc) return
     const d1 = await directP
     if (verify(d1, baseSlug)) {
       if (d1.detail) details[sKey] = d1.detail
@@ -760,7 +801,7 @@ async function handleMovieBundle(request: Request, url: URL, ctx?: WorkerCtx): P
     })
   )
 
-  if (src !== 'cobephim') {
+  if (effectivePrimarySrc !== 'cobephim') {
     tasks.push(
       edgeJsonMovieWithEpisodes('cobephim', searchTerms, targetIdentity).then((res) => {
         if (res.servers.length > 0) {
@@ -770,7 +811,7 @@ async function handleMovieBundle(request: Request, url: URL, ctx?: WorkerCtx): P
       })
     )
   }
-  if (src !== 'rophim') {
+  if (effectivePrimarySrc !== 'rophim') {
     tasks.push(
       edgeJsonMovieWithEpisodes('rophim', searchTerms, targetIdentity).then((res) => {
         if (res.servers.length > 0) {
@@ -1012,16 +1053,25 @@ async function fetchMovieMeta(slug: string, src: string): Promise<{ title: strin
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 2200)
   try {
-    const apiUrl =
+    const urls =
       src === 'phimapi'
-        ? `https://phimapi.com/phim/${encodeURIComponent(slug)}`
-        : `https://vsmov.com/api/phim/${encodeURIComponent(slug)}`
-    const res = await fetch(apiUrl, {
-      signal: controller.signal,
-      headers: { 'User-Agent': 'Mozilla/5.0 LumiPlayBot/1.0' },
-      cf: { cacheTtl: 600, cacheEverything: true },
-    } as RequestInit)
-    if (!res.ok) return null
+        ? [`https://phimapi.com/phim/${encodeURIComponent(slug)}`, `https://vsmov.com/api/phim/${encodeURIComponent(slug)}`]
+        : [`https://vsmov.com/api/phim/${encodeURIComponent(slug)}`, `https://phimapi.com/phim/${encodeURIComponent(slug)}`]
+    let res: Response | null = null
+    let usedPhimApi = src === 'phimapi'
+    for (let i = 0; i < urls.length; i++) {
+      const r = await fetch(urls[i], {
+        signal: controller.signal,
+        headers: { 'User-Agent': 'Mozilla/5.0 LumiPlayBot/1.0' },
+        cf: { cacheTtl: 600, cacheEverything: true },
+      } as RequestInit).catch(() => null)
+      if (r && r.ok) {
+        res = r
+        usedPhimApi = urls[i].includes('phimapi.com')
+        break
+      }
+    }
+    if (!res) return null
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const data = (await res.json()) as any
     const m = data?.movie
@@ -1037,7 +1087,7 @@ async function fetchMovieMeta(slug: string, src: string): Promise<{ title: strin
       `Xem phim ${m.name}${yearStr} Vietsub, Thuyết minh chất lượng cao miễn phí trên LumiPlay.`
     let img = String(m.poster_url || m.thumb_url || '').trim()
     if (img && !img.startsWith('http')) {
-      const prefix = src === 'phimapi' ? 'https://phimimg.com' : 'https://vsmov.com'
+      const prefix = usedPhimApi ? 'https://phimimg.com' : 'https://vsmov.com'
       img = `${prefix}/${img.replace(/^\/+/, '')}`
     }
     return { title, desc, image: img }

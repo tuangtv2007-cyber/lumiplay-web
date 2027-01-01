@@ -1,5 +1,6 @@
 import { loadSources } from '../store/localStore'
-import type { EpisodeItem, EpisodeServer, MovieDetail, MovieItem, ResolvedStream, SubtitleTrack } from '../types/movie'
+import type { EpisodeItem, EpisodeServer, MovieDetail, MovieItem, ResolvedStream } from '../types/movie'
+import { dedupeMovies, formatEpisodeBadge } from '../utils/movieUtils'
 
 let forceFreshFetch = false
 
@@ -139,37 +140,107 @@ export async function fetchActorPhoto(name: string): Promise<string | null> {
   return null
 }
 
-// ── 1. VSMOV ──────────────────────────────────────────────────────────────
-export async function getVsmovListPaged(type: string, page = 1): Promise<{ items: MovieItem[]; totalPages: number }> {
-  if (!isSourceEnabled('vsmov')) return { items: [], totalPages: 1 }
-  const base = getSourceBase('vsmov')
+// Helper: PhimAPI v1 list/category fetcher used for automatic multi-source failover when N1 (vsmov.com) is 502/down!
+async function fetchPhimApiV1Paged(path: string, page = 1, limit = 24): Promise<{ items: MovieItem[]; totalPages: number }> {
+  if (!isSourceEnabled('phimapi')) return { items: [], totalPages: 0 }
+  const paBase = getSourceBase('phimapi')
   try {
+    const sep = path.includes('?') ? '&' : '?'
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = await fetchJson<any>(`${base}/api/danh-sach/${type}?page=${page}`)
-    const items = (data?.items || []).map(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (it: any): MovieItem => ({
-        name: String(it.name || ''),
-        originName: String(it.origin_name || ''),
-        slug: String(it.slug || ''),
-        posterUrl: fixImg(it.poster_url || it.thumb_url, base),
-        thumbUrl: fixImg(it.thumb_url || it.poster_url, base),
-        year: Number(it.year) || undefined,
-        quality: typeof it.quality === 'string' ? it.quality : 'HD',
-        lang: typeof it.lang === 'string' ? it.lang : '',
-        episodeCurrent: typeof it.episode_current === 'string' ? it.episode_current : '',
-        source: 'vsmov',
-      })
-    )
+    const data = await fetchJson<any>(`${paBase}${path}${sep}page=${page}&limit=${limit}`, '', 6500)
+    const rawList = data?.data?.items || data?.items || []
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const items: MovieItem[] = rawList.map((it: any): MovieItem => ({
+      name: String(it.name || ''),
+      originName: String(it.origin_name || ''),
+      slug: String(it.slug || ''),
+      posterUrl: fixImg(it.poster_url || it.thumb_url, 'https://phimimg.com'),
+      thumbUrl: fixImg(it.thumb_url || it.poster_url, 'https://phimimg.com'),
+      year: Number(it.year) || undefined,
+      quality: String(it.quality || 'HD'),
+      lang: String(it.lang || ''),
+      episodeCurrent: formatEpisodeBadge(it.episode_current),
+      source: 'phimapi',
+    }))
     const totalPages =
+      Number(data?.data?.params?.pagination?.totalPages) ||
       Number(data?.pagination?.totalPages) ||
-      Number(data?.params?.pagination?.totalPages) ||
-      Number(data?.totalPages) ||
-      50
+      (items.length > 0 ? 50 : 0)
     return { items, totalPages }
   } catch {
-    return { items: [], totalPages: 1 }
+    return { items: [], totalPages: 0 }
   }
+}
+
+// ── 1. VSMOV (with automatic N2 + N7 + N5 + N3 failover when N1 is 502/down!) ──
+export async function getVsmovListPaged(type: string, page = 1): Promise<{ items: MovieItem[]; totalPages: number }> {
+  const cleanType = type === 'phim-moi-cap-nhhat' ? 'phim-moi-cap-nhat' : type
+  if (isSourceEnabled('vsmov')) {
+    const base = getSourceBase('vsmov')
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const data = await fetchJson<any>(`${base}/api/danh-sach/${cleanType}?page=${page}`, '', 3800)
+      const items = (data?.items || []).map(
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (it: any): MovieItem => ({
+          name: String(it.name || ''),
+          originName: String(it.origin_name || ''),
+          slug: String(it.slug || ''),
+          posterUrl: fixImg(it.poster_url || it.thumb_url, base),
+          thumbUrl: fixImg(it.thumb_url || it.poster_url, base),
+          year: Number(it.year) || undefined,
+          quality: typeof it.quality === 'string' ? it.quality : 'HD',
+          lang: typeof it.lang === 'string' ? it.lang : '',
+          episodeCurrent: formatEpisodeBadge(it.episode_current),
+          source: 'vsmov',
+        })
+      )
+      if (items.length > 0) {
+        const totalPages =
+          Number(data?.pagination?.totalPages) ||
+          Number(data?.params?.pagination?.totalPages) ||
+          Number(data?.totalPages) ||
+          50
+        return { items, totalPages }
+      }
+    } catch {
+      // Automatic failover below when vsmov.com returns HTTP 502 / timeout
+    }
+  }
+
+  // Multi-source automatic failover (N2 PhimAPI + N7 RoPhim + N5 Cobephim + N3 NguonC)
+  if (cleanType === 'thinh-hanh') {
+    const [pa, rp, cb] = await Promise.all([
+      fetchPhimApiV1Paged('/v1/api/danh-sach/phim-chieu-rap', page, 24),
+      page === 1 ? getRophimLatest() : Promise.resolve([] as MovieItem[]),
+      page === 1 ? getCobephimLatest() : Promise.resolve([] as MovieItem[]),
+    ])
+    const merged = dedupeMovies([...rp, ...cb, ...pa.items])
+    return { items: merged, totalPages: Math.max(pa.totalPages, merged.length > 0 ? 1 : 0) }
+  }
+  if (cleanType === 'phim-bo') {
+    return fetchPhimApiV1Paged('/v1/api/danh-sach/phim-bo', page, 24)
+  }
+  if (cleanType === 'phim-le') {
+    return fetchPhimApiV1Paged('/v1/api/danh-sach/phim-le', page, 24)
+  }
+  if (cleanType === 'hoat-hinh') {
+    return fetchPhimApiV1Paged('/v1/api/danh-sach/hoat-hinh', page, 24)
+  }
+  if (cleanType === 'chieu-rap') {
+    return fetchPhimApiV1Paged('/v1/api/danh-sach/phim-chieu-rap', page, 24)
+  }
+  if (cleanType === 'thuyet-minh') {
+    return fetchPhimApiV1Paged('/v1/api/danh-sach/phim-thuyet-minh', page, 24)
+  }
+  // Default: phim-moi-cap-nhat across N2 + N7 + N3
+  const [pa, rp, nc] = await Promise.all([
+    fetchPhimApiV1Paged('/danh-sach/phim-moi-cap-nhat', page, 24),
+    page === 1 ? getRophimLatest() : Promise.resolve([] as MovieItem[]),
+    getNguoncLatest(page),
+  ])
+  const merged = dedupeMovies([...pa.items, ...rp, ...nc])
+  return { items: merged, totalPages: Math.max(pa.totalPages, merged.length > 0 ? 50 : 0) }
 }
 
 export async function getVsmovList(type: string, page = 1): Promise<MovieItem[]> {
@@ -177,34 +248,39 @@ export async function getVsmovList(type: string, page = 1): Promise<MovieItem[]>
 }
 
 export async function getVsmovCategoryPaged(slug: string, page = 1): Promise<{ items: MovieItem[]; totalPages: number }> {
-  if (!isSourceEnabled('vsmov')) return { items: [], totalPages: 1 }
-  const base = getSourceBase('vsmov')
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = await fetchJson<any>(`${base}/api/the-loai/${slug}?page=${page}`)
-    const items = (data?.items || []).map(
+  if (isSourceEnabled('vsmov')) {
+    const base = getSourceBase('vsmov')
+    try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (it: any): MovieItem => ({
-        name: String(it.name || ''),
-        originName: String(it.origin_name || ''),
-        slug: String(it.slug || ''),
-        posterUrl: fixImg(it.poster_url || it.thumb_url, base),
-        thumbUrl: fixImg(it.thumb_url || it.poster_url, base),
-        year: Number(it.year) || undefined,
-        quality: typeof it.quality === 'string' ? it.quality : 'HD',
-        episodeCurrent: typeof it.episode_current === 'string' ? it.episode_current : '',
-        source: 'vsmov',
-      })
-    )
-    const totalPages =
-      Number(data?.pagination?.totalPages) ||
-      Number(data?.params?.pagination?.totalPages) ||
-      Number(data?.totalPages) ||
-      50
-    return { items, totalPages }
-  } catch {
-    return { items: [], totalPages: 1 }
+      const data = await fetchJson<any>(`${base}/api/the-loai/${slug}?page=${page}`, '', 3800)
+      const items = (data?.items || []).map(
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (it: any): MovieItem => ({
+          name: String(it.name || ''),
+          originName: String(it.origin_name || ''),
+          slug: String(it.slug || ''),
+          posterUrl: fixImg(it.poster_url || it.thumb_url, base),
+          thumbUrl: fixImg(it.thumb_url || it.poster_url, base),
+          year: Number(it.year) || undefined,
+          quality: typeof it.quality === 'string' ? it.quality : 'HD',
+          episodeCurrent: formatEpisodeBadge(it.episode_current),
+          source: 'vsmov',
+        })
+      )
+      if (items.length > 0) {
+        const totalPages =
+          Number(data?.pagination?.totalPages) ||
+          Number(data?.params?.pagination?.totalPages) ||
+          Number(data?.totalPages) ||
+          50
+        return { items, totalPages }
+      }
+    } catch {
+      // Automatic failover to PhimAPI v1 below
+    }
   }
+  const paPath = slug === 'hoat-hinh' ? '/v1/api/danh-sach/hoat-hinh' : `/v1/api/the-loai/${slug}`
+  return fetchPhimApiV1Paged(paPath, page, 24)
 }
 
 export async function getVsmovCategory(slug: string, page = 1): Promise<MovieItem[]> {
@@ -663,30 +739,30 @@ export async function getCobephimLatest(): Promise<MovieItem[]> {
   if (!isSourceEnabled('cobephim')) return []
   const base = getSourceBase('cobephim')
   try {
-    const html = await fetchText(`${base}/`, `${base}/`)
-    const seen = new Set<string>()
-    const out: MovieItem[] = []
-    const rx = /href="(?:https?:\/\/[^"]*)?\/phim\/([a-z0-9-]+)"[^>]*>[\s\S]{0,600}?(?:data-src|src)="([^"]+\.(?:webp|jpg|jpeg|png)[^"]*)"[\s\S]{0,300}?(?:alt|title)="([^"]{2,150})"/gi
-    let m: RegExpExecArray | null
-    while ((m = rx.exec(html)) !== null && out.length < 12) {
-      const slug = m[1].trim()
-      if (!slug || seen.has(slug)) continue
-      seen.add(slug)
-      const img = fixImg(m[2], base)
-      out.push({
-        name: decodeHtml(m[3]),
-        slug,
-        posterUrl: img,
-        thumbUrl: img,
-        quality: 'HD',
-        source: 'cobephim',
-      })
-    }
-    if (out.length > 0) return out
-    return await searchCobephim('2026')
+    // Pure JSON hot feed with crisp TMDB posters!
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = await fetchJson<any>(
+      'https://egluy2hhb21vaw5ndw9pbmhl.darkbytes.xyz/api/v1/movies/hot',
+      `${base}/`,
+      5500
+    )
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const items = (data?.result || []).slice(0, 16).map((it: any): MovieItem => ({
+      name: String(it.name || ''),
+      originName: String(it.origin_name || ''),
+      slug: String(it.slug || ''),
+      posterUrl: fixImg(it.poster || it.poster_url || it.thumbnail || it.thumb_url),
+      thumbUrl: fixImg(it.thumbnail || it.thumb_url || it.poster || it.poster_url),
+      year: Number(it.year || it.publish_year) || undefined,
+      quality: String(it.quality || 'HD'),
+      episodeCurrent: formatEpisodeBadge(it.episode_current),
+      source: 'cobephim',
+    })).filter((m: MovieItem) => Boolean(m.slug && m.name && m.posterUrl))
+    if (items.length > 0) return items
   } catch {
-    return []
+    // ignore
   }
+  return []
 }
 
 export async function searchCobephim(keyword: string): Promise<MovieItem[]> {
@@ -786,7 +862,7 @@ export async function getRophimLatest(): Promise<MovieItem[]> {
       thumbUrl: fixImg(it.thumbnail || it.poster),
       year: Number(it.publish_year) || undefined,
       quality: String(it.quality || 'HD'),
-      episodeCurrent: it.latestEpisodes?.[0]?.name ? `Tập ${it.latestEpisodes[0].name}` : '',
+      episodeCurrent: formatEpisodeBadge(it.latestEpisodes?.[0]?.name || it.episode_current),
       source: 'rophim',
     }))
   } catch {
@@ -812,7 +888,7 @@ export async function searchRophim(keyword: string): Promise<MovieItem[]> {
       thumbUrl: fixImg(it.thumbnail || it.poster),
       year: Number(it.publish_year) || undefined,
       quality: String(it.quality || 'HD'),
-      episodeCurrent: it.latestEpisodes?.[0]?.name ? `Tập ${it.latestEpisodes[0].name}` : '',
+      episodeCurrent: formatEpisodeBadge(it.latestEpisodes?.[0]?.name || it.episode_current),
       source: 'rophim',
     }))
   } catch {
@@ -923,24 +999,25 @@ export async function fetchMovieBundle(opts: {
 }
 
 export async function getMephimLatest(): Promise<MovieItem[]> {
+  // cdn.phimsrv.com poster images are currently HTTP 404; only include MePhim cards that carry a real image URL in HTML
   if (!isSourceEnabled('mephim')) return []
   const base = getSourceBase('mephim')
   try {
-    const html = await fetchText(`${base}/`, `${base}/`)
+    const html = await fetchText(`${base}/`, `${base}/`, 4500)
     const seen = new Set<string>()
     const out: MovieItem[] = []
-    const rx = /\/phim\/([a-z0-9-]{3,})/g
+    const rx = /href="\/phim\/([a-z0-9-]{3,})"[^>]*>[\s\S]{0,400}?<img[^>]+src="(https?:\/\/(?!cdn\.phimsrv\.com)[^"]+)"[^>]*alt="([^"]{2,150})"/gi
     let m: RegExpExecArray | null
     while ((m = rx.exec(html)) !== null && out.length < 10) {
       const slug = m[1]
       if (seen.has(slug)) continue
       seen.add(slug)
-      const title = slug.split('-').map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(' ')
+      const img = fixImg(m[2], base)
       out.push({
-        name: title,
+        name: decodeHtml(m[3]),
         slug,
-        posterUrl: `https://cdn.phimsrv.com/${slug}/poster_300.webp`,
-        thumbUrl: `https://cdn.phimsrv.com/${slug}/thumb_original.webp`,
+        posterUrl: img,
+        thumbUrl: img,
         quality: 'HD',
         source: 'mephim',
       })

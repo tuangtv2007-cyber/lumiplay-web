@@ -1,0 +1,23 @@
+---
+description: Core architectural constraints for lumiplay-web (Cloudflare Worker + React PWA) multi-source failover, poster/badge hygiene, and 1:1 Android/TV sync.
+---
+
+# LumiPlay Web & Cloudflare Edge — Architecture Rules
+
+## 1. Zero Single-Point-of-Failure (Multi-Source Catalog & Bundle Failover)
+- Never bind any Home recommendation section, Browse (`Khám phá`) tab/filter, or Cloudflare Worker `/api/movie-bundle` primary lookup exclusively to a single upstream source (`vsmov.com` / `N1`).
+- Every catalog query MUST automatically fail over to healthy secondary sources (`PhimAPI` `N2`, `RoPhim` `N7`, `Cobephim` `N5`, `NguonC` `N3`) whenever `N1` returns `5xx`, times out, or returns empty results, and automatically resume using `N1` when it recovers.
+- In `/api/movie-bundle`, if the requested `src` fails (`null` / 0 servers), immediately promote the first succeeding parallel lookup (`N2` / `N3` / `N4`) as primary metadata so Vietnamese titles, years, cast, and cross-source `N5`/`N7` matching remain 100% accurate.
+
+## 2. Poster Integrity & Episode Badge Hygiene
+- Route ISP-blocked poster/backdrop domains through `/api/proxy?url=...` so 4G/5G carriers never block images.
+- Never emit `MovieItem` entries with blank `posterUrl` or dead image CDNs (such as `cdn.phimsrv.com` 404s) into Home/Browse pools when valid-poster sources exist; `dedupeMovies` must score valid live posters highest.
+- Always format episode badges via `formatEpisodeBadge()` so values already starting with `Tập` or equal to `Full` never render as `Tập Tập X` or `Tập Full`.
+- Never display `Trailer / Bản xem trước` button labels — always show `Xem Ngay`.
+
+## 3. 4G/5G Playback & Native Controls
+- Tunnel ISP-blocked HLS CDNs (`*.streamvsmov.com`) through `/api/hls` (rewriting nested `.m3u8` and segments + stripping fake PNG `0x47` headers at the Edge), while keeping Vietnam-GeoIP-locked CDNs (`*.phim1280.tv`) direct from the user's Vietnam IP.
+- Do not auto-switch the user's selected source on a short watchdog timer; stay on the user's chosen source unless they switch manually.
+
+## 4. Strict 3-Platform Sync
+- Keep all features, source codes (`N1–N7`), admin-only source management, and `TV_DOWNLOADER_CODE` synced 1:1 with `vsmov-android-tv`.

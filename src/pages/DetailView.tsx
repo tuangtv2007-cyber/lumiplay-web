@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowLeft, Check, Heart, Play, Share2 } from 'lucide-react'
 import {
-  fetchActorPhoto,
   fetchMovieBundle,
   getCombinedBrowsePaged,
   getPhimApiDetail,
@@ -86,79 +85,7 @@ const SOURCE_CODE_MAP: Record<SourceKey, string> = {
   rophim: 'N7',
 }
 
-function ActorAvatar({ name, delayMs = 0, onClick }: { name: string; delayMs?: number; onClick?: () => void }) {
-  const [photo, setPhoto] = useState<string | null>(null)
-  const [failed, setFailed] = useState(false)
-  const [visible, setVisible] = useState(false)
-  const btnRef = useRef<HTMLButtonElement>(null)
-
-  useEffect(() => {
-    const el = btnRef.current
-    if (!el || typeof IntersectionObserver === 'undefined') {
-      setVisible(true)
-      return
-    }
-    const obs = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setVisible(true)
-          obs.disconnect()
-        }
-      },
-      { rootMargin: '120px' }
-    )
-    obs.observe(el)
-    return () => obs.disconnect()
-  }, [])
-
-  useEffect(() => {
-    if (!visible) return
-    let cancelled = false
-    setFailed(false)
-    const t = window.setTimeout(() => {
-      fetchActorPhoto(name).then((url) => {
-        if (!cancelled) setPhoto(url)
-      })
-    }, delayMs)
-    return () => {
-      cancelled = true
-      window.clearTimeout(t)
-    }
-  }, [name, delayMs, visible])
-
-  return (
-    <button
-      ref={btnRef}
-      type="button"
-      onClick={onClick}
-      className="group flex flex-col items-center gap-2 text-center focus:outline-none"
-      title={`Tìm phim có ${name}`}
-    >
-      <div className="relative h-20 w-20 overflow-hidden rounded-full bg-[#242838] ring-2 ring-white/10 transition-all duration-200 group-hover:scale-105 group-hover:ring-[#F5C451]">
-        {photo && !failed ? (
-          <img
-            src={photo}
-            alt={name}
-            loading="lazy"
-            decoding="async"
-            onError={() => setFailed(true)}
-            className="h-full w-full object-cover object-top"
-          />
-        ) : (
-          <svg viewBox="0 0 80 80" className="h-full w-full text-[#3D4359]" fill="currentColor" aria-hidden="true">
-            <circle cx="40" cy="31" r="14" />
-            <path d="M16 74c0-14 10.7-24 24-24s24 10 24 24" />
-          </svg>
-        )}
-      </div>
-      <span className="line-clamp-2 text-xs font-medium leading-snug text-white/85 transition-colors group-hover:text-[#F5C451]">
-        {name}
-      </span>
-    </button>
-  )
-}
-
-export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSearchActor, onPlay }: Props) {
+export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onPlay }: Props) {
   const cached = sourceCache.get(movie.slug)
   const [baseDetail, setBaseDetail] = useState<MovieDetail | null>(cached?.details?.[movie.source] || null)
   const [sourceDetails, setSourceDetails] = useState<Partial<Record<SourceKey, MovieDetail>>>(cached?.details || {})
@@ -573,7 +500,6 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
     onPlay({ ...d, source: activeSource }, servers, selectedServer, epIndex, startSec)
   }
 
-  const actorsList = (d.actors || []).slice(0, 6)
   const directorsText = (d.directors || []).join(', ')
   const countriesText = (d.countries || []).join(', ')
 
@@ -598,11 +524,11 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
         </button>
       </div>
 
-      {/* Main 2-Column Asymmetric Container overlapping bottom of backdrop */}
+      {/* Main 2-Column Balanced Container overlapping bottom of backdrop */}
       <div className="relative z-10 mx-auto -mt-24 max-w-[1360px] px-4 sm:-mt-32 sm:px-6 lg:-mt-36 lg:px-10">
-        <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-10">
-          {/* LEFT SIDEBAR: Poster, Title, Metadata Pills, Synopsis, Duration/Country/Director, Cast Avatars */}
-          <aside className="w-full shrink-0 space-y-5 lg:w-[340px]">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:gap-8">
+          {/* LEFT SIDEBAR: Sticky Movie Info Card (Poster, Title, Pills, Synopsis, Structured Info) */}
+          <aside className="w-full shrink-0 space-y-5 rounded-2xl border border-white/[0.08] bg-[#121626]/75 p-5 backdrop-blur-xl lg:sticky lg:top-24 lg:w-[320px]">
             <div className="flex flex-col items-center text-center lg:items-start lg:text-left">
               <img
                 src={
@@ -718,27 +644,10 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
                 </p>
               )}
             </div>
-
-            {/* Diễn viên (Circular Avatars Grid) */}
-            {actorsList.length > 0 && (
-              <div className="space-y-4 border-t border-white/10 pt-5">
-                <h2 className="text-lg font-extrabold text-white">Diễn viên</h2>
-                <div className="grid grid-cols-3 gap-x-3 gap-y-5">
-                  {actorsList.map((actor, idx) => (
-                    <ActorAvatar
-                      key={actor}
-                      name={actor}
-                      delayMs={idx * 180}
-                      onClick={() => onSearchActor?.(actor)}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
           </aside>
 
           {/* RIGHT MAIN PANEL: Action Bar (Xem Ngay + Yêu thích + Chia sẻ), Nguồn Phim, Server, Tập Phim, Liên Quan */}
-          <div className="min-w-0 flex-1 space-y-6 lg:pt-24">
+          <div className="min-w-0 flex-1 space-y-6 lg:pt-16">
             {/* RoPhim-style Action Bar (Smart Resume CTA + Xem từ đầu + Yêu thích + Chia sẻ) */}
             <div className="flex flex-wrap items-center gap-3.5 rounded-2xl border border-white/[0.08] bg-[#121626]/80 p-4 backdrop-blur-xl sm:gap-5 sm:px-6">
               {(() => {

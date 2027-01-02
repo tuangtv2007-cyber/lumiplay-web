@@ -16,6 +16,8 @@ import {
 } from 'lucide-react'
 import {
   type CatalogStats,
+  fetchNguoncPaged,
+  fetchPhimApiV1Paged,
   getCatalogStats,
   getCobephimLatest,
   getCombinedBrowsePaged,
@@ -417,7 +419,7 @@ export function App() {
   const downloadMenuRef = useRef<HTMLDivElement>(null)
   const [showTvGuide, setShowTvGuide] = useState(false)
   const [copiedTvCode, setCopiedTvCode] = useState(false)
-  const TV_DOWNLOADER_CODE = 'tinyurl.com/29sp77fw'
+  const TV_DOWNLOADER_CODE = 'tinyurl.com/23uyocd8'
 
   // Close download dropdown when clicking outside or pressing Escape
   useEffect(() => {
@@ -683,7 +685,7 @@ export function App() {
     }
   }, [tab, selectedMovie, playerState, query, browseGenre, browseCat])
 
-  // Load Home (deduplicated & merged across all 6 enabled sources N1–N6; rotates recommendations on refresh!)
+  // Load Home (truly blended & deduplicated across ALL 7 enabled sources N1–N7 for EVERY section!)
   useEffect(() => {
     let cancelled = false
     setHomeLoading(true)
@@ -697,6 +699,18 @@ export function App() {
       }
       return copy
     }
+    const interleave = (lists: MovieItem[][]): MovieItem[] => {
+      const pools = isManualRefresh ? shuffleList(lists) : lists
+      const out: MovieItem[] = []
+      const maxLen = Math.max(...pools.map((p) => p.length), 0)
+      for (let i = 0; i < maxLen; i++) {
+        for (const p of pools) {
+          if (p[i]) out.push(p[i])
+        }
+      }
+      return out
+    }
+
     const pTrending = pickPage(4)
     const pSeries = pickPage(5)
     const pMovies1 = pickPage(5)
@@ -712,34 +726,48 @@ export function App() {
       getCobephimLatest(),
       getMephimLatest(),
       getRophimLatest(),
+      // Multi-source Trending (N1 + N2 page 2 + N3 page 2 + N7 + N5)
       getVsmovList('thinh-hanh', pTrending),
+      getPhimApiLatest(pPhimApi + 1),
+      getNguoncLatest(pNguonc + 1),
+      // Multi-source Series (N2 + N3 + N1)
+      fetchPhimApiV1Paged('/v1/api/danh-sach/phim-bo', pSeries, 24).then((r) => r.items).catch(() => [] as MovieItem[]),
+      fetchNguoncPaged('/api/films/danh-sach/phim-bo', pSeries).then((r) => r.items).catch(() => [] as MovieItem[]),
       getVsmovList('phim-bo', pSeries),
+      // Multi-source Movies (N2 + N3 + N1)
+      fetchPhimApiV1Paged('/v1/api/danh-sach/phim-le', pMovies1, 24).then((r) => r.items).catch(() => [] as MovieItem[]),
+      fetchNguoncPaged('/api/films/danh-sach/phim-le', pMovies1).then((r) => r.items).catch(() => [] as MovieItem[]),
       getVsmovList('phim-le', pMovies1),
+      // Multi-source Anime (N2 + N3 + N1)
+      fetchPhimApiV1Paged('/v1/api/danh-sach/hoat-hinh', pAnime1, 24).then((r) => r.items).catch(() => [] as MovieItem[]),
+      fetchNguoncPaged('/api/films/the-loai/hoat-hinh', pAnime1).then((r) => r.items).catch(() => [] as MovieItem[]),
       getVsmovCategory('hoat-hinh', pAnime1),
-    ]).then(([latest, phimapi, nguonc, motphim, cobephim, mephim, rophim, trending, series, movies1, anime1]) => {
+    ]).then(([
+      latest, phimapi, nguonc, motphim, cobephim, mephim, rophim,
+      trendingVsmov, phimapiP2, nguoncP2,
+      seriesPa, seriesNc, seriesVs,
+      moviesPa, moviesNc, moviesVs,
+      animePa, animeNc, animeVs,
+    ]) => {
       if (cancelled) return
-      // Interleave latest movies across all 7 sources (N1..N7) so every enabled source contributes fresh titles
-      const pools = isManualRefresh
-        ? shuffleList([latest, phimapi, rophim, nguonc, motphim, cobephim, mephim])
-        : [latest, phimapi, rophim, nguonc, motphim, cobephim, mephim]
-      const interleaved: MovieItem[] = []
-      const maxLen = Math.max(...pools.map((p) => p.length), 0)
-      for (let i = 0; i < maxLen; i++) {
-        for (const p of pools) {
-          if (p[i]) interleaved.push(p[i])
-        }
-      }
-      const cleanLatestRaw = dedupeMovies(interleaved)
+
+      const cleanLatestRaw = dedupeMovies(interleave([phimapi, rophim, latest, nguonc, motphim, cobephim, mephim]))
       const cleanLatest = isManualRefresh ? shuffleList(cleanLatestRaw) : cleanLatestRaw
-      const cleanTrendingRaw = dedupeMovies(trending)
+
+      const cleanTrendingRaw = dedupeMovies(
+        interleave([rophim, cobephim, trendingVsmov, phimapiP2, nguoncP2, motphim, mephim])
+      )
       const cleanTrending = isManualRefresh ? shuffleList(cleanTrendingRaw) : cleanTrendingRaw
-      const cleanSeriesRaw = dedupeMovies(series)
+
+      const cleanSeriesRaw = dedupeMovies(interleave([seriesPa, seriesNc, seriesVs, motphim, rophim]))
       const cleanSeries = isManualRefresh ? shuffleList(cleanSeriesRaw) : cleanSeriesRaw
-      const cleanAnimeRaw = dedupeMovies(anime1)
+
+      const cleanAnimeRaw = dedupeMovies(interleave([animePa, animeNc, animeVs]))
       const cleanAnime = isManualRefresh ? shuffleList(cleanAnimeRaw) : cleanAnimeRaw
       const animeKeySet = new Set(cleanAnime.map((a) => normalizeCompactKey(a.originName || a.name)))
-      // Keep Phim Lẻ Đặc Sắc diverse (exclude cartoons/animation that belong in Hoạt Hình & Anime)
-      const cleanMoviesRaw = dedupeMovies(movies1)
+
+      // Keep Phim Lẻ Đặc Sắc diverse across N1 + N2 + N3 + N5 + N6 (exclude cartoons that belong in Hoạt Hình & Anime)
+      const cleanMoviesRaw = dedupeMovies(interleave([moviesPa, moviesNc, moviesVs, cobephim, mephim]))
         .filter((m) => !animeKeySet.has(normalizeCompactKey(m.originName || m.name)))
       const cleanMovies = isManualRefresh ? shuffleList(cleanMoviesRaw) : cleanMoviesRaw
 
@@ -757,10 +785,11 @@ export function App() {
         return chosen
       }
 
-      // Hero Banner: prefer PhimAPI (clean TMDB years & backdrops) first so classic films never show wrong year
-      const cleanPhimApi = dedupeMovies(phimapi).filter((m) => !isUnreleasedMovie(m) && (m.thumbUrl || m.posterUrl))
-      const heroPoolBase = cleanPhimApi.length >= 6 ? cleanPhimApi : [...cleanPhimApi, ...cleanTrending, ...cleanLatest]
-      const heroPool = isManualRefresh ? shuffleList(heroPoolBase) : heroPoolBase
+      // Hero Banner: blended across N2 (PhimAPI) + N7 (RoPhim) + N5 (Cobephim) + N1 (VSMOV) + N3 (NguonC) + N4 (MotPhim)
+      const heroCandidates = dedupeMovies(
+        interleave([phimapi, rophim, cobephim, trendingVsmov, nguonc, motphim])
+      ).filter((m) => !isUnreleasedMovie(m) && (m.thumbUrl || m.posterUrl))
+      const heroPool = isManualRefresh ? shuffleList(heroCandidates) : heroCandidates
       const heroItems = pickDistinct(heroPool, 6)
       setHeroMovies(heroItems)
       setHeroIdx(0)

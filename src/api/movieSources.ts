@@ -160,8 +160,8 @@ export async function fetchActorPhoto(name: string): Promise<string | null> {
   return null
 }
 
-// Helper: NguonC (N3) 3rd-tier failover fetcher when BOTH N1 (VSMOV) & N2 (PhimAPI) fail or rate-limit!
-async function fetchNguoncPaged(path: string, page = 1): Promise<{ items: MovieItem[]; totalPages: number }> {
+// Helper: NguonC (N3) list fetcher (used for multi-source Home blending & 3rd-tier failover)
+export async function fetchNguoncPaged(path: string, page = 1): Promise<{ items: MovieItem[]; totalPages: number }> {
   if (!isSourceEnabled('nguonc')) return { items: [], totalPages: 0 }
   const base = getSourceBase('nguonc')
   try {
@@ -186,8 +186,8 @@ async function fetchNguoncPaged(path: string, page = 1): Promise<{ items: MovieI
   }
 }
 
-// Helper: PhimAPI v1 list/category fetcher used for automatic multi-source failover when N1 (vsmov.com) is 502/down!
-async function fetchPhimApiV1Paged(path: string, page = 1, limit = 24): Promise<{ items: MovieItem[]; totalPages: number }> {
+// Helper: PhimAPI v1 list/category fetcher (used for multi-source Home blending & failover)
+export async function fetchPhimApiV1Paged(path: string, page = 1, limit = 24): Promise<{ items: MovieItem[]; totalPages: number }> {
   if (!isSourceEnabled('phimapi')) return { items: [], totalPages: 0 }
   const paBase = getSourceBase('phimapi')
   try {

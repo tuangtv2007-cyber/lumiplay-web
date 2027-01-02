@@ -740,7 +740,8 @@ export async function getNguoncDetail(slug: string): Promise<{ detail: MovieDeta
 function parseMotphimCards(html: string, base: string, limit = 16): MovieItem[] {
   const seen = new Set<string>()
   const out: MovieItem[] = []
-  const rx = /href="https?:\/\/[^"]*\/phim\/([a-z0-9-]+)\/?"[^>]*title="([^"]{2,150})"[\s\S]{0,600}?(?:data-original|src)="([^"]+\.(?:webp|jpg|jpeg|png)[^"]*)"/gi
+  // Strictly stay inside the SAME <a>...</a> element (never cross </a> or </li> into the next movie card!)
+  const rx = /<a\b[^>]*href="https?:\/\/[^"]*\/phim\/([a-z0-9-]+)\/?"[^>]*title="([^"]{2,150})"[^>]*>(?:(?!<\/a>|<\/li>)[\s\S]){0,500}?(?:data-original|data-src|data-lazy-src|src)="([^"]+\.(?:webp|jpg|jpeg|png)[^"]*)"/gi
   let m: RegExpExecArray | null
   while ((m = rx.exec(html)) !== null && out.length < limit) {
     const slug = m[1].trim()
@@ -1129,7 +1130,7 @@ export async function getMephimLatest(): Promise<MovieItem[]> {
     const html = await fetchText(`${base}/`, `${base}/`, 4500)
     const seen = new Set<string>()
     const out: MovieItem[] = []
-    const rx = /href="\/phim\/([a-z0-9-]{3,})"[^>]*>[\s\S]{0,400}?<img[^>]+src="(https?:\/\/(?!cdn\.phimsrv\.com)[^"]+)"[^>]*alt="([^"]{2,150})"/gi
+    const rx = /<a\b[^>]*href="\/phim\/([a-z0-9-]{3,})"[^>]*>(?:(?!<\/a>|<\/li>)[\s\S]){0,400}?<img[^>]+src="(https?:\/\/(?!cdn\.phimsrv\.com)[^"]+)"[^>]*alt="([^"]{2,150})"/gi
     let m: RegExpExecArray | null
     while ((m = rx.exec(html)) !== null && out.length < 10) {
       const slug = m[1]

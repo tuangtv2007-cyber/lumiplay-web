@@ -233,7 +233,7 @@ export function AccountPanel({ user, onUserChange, onSynced, compact }: Props) {
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-white">
-                {mode === 'login' ? 'Đăng nhập LumiPlay' : 'Tạo tài khoản LumiPlay'}
+                {mode === 'login' ? 'Đăng nhập LumiPlay' : mode === 'code' ? 'Đăng nhập bằng Mã 4 số' : 'Tạo tài khoản LumiPlay'}
               </h3>
               <button onClick={() => setShowModal(false)} className="rounded-lg p-1 text-white/60 hover:bg-white/10 hover:text-white">
                 <X size={18} />
@@ -286,12 +286,12 @@ export function AccountPanel({ user, onUserChange, onSynced, compact }: Props) {
               ) : (
                 <>
                   <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-white/70">Tên đăng nhập</label>
+                    <label className="mb-1 block text-[11px] font-semibold text-white/70">Tên đăng nhập (không dấu, không cách)</label>
                     <input
                       type="text"
                       required
                       value={username}
-                      onChange={(e) => setUsername(e.target.value)}
+                      onChange={(e) => setUsername(sanitizeUsername(e.target.value))}
                       placeholder="vd: tuan2007"
                       className="w-full rounded-xl border border-white/15 bg-[#0A0A14] px-3 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#F5C451] focus:outline-none"
                     />
@@ -333,7 +333,7 @@ export function AccountPanel({ user, onUserChange, onSynced, compact }: Props) {
             </form>
 
             <div className="mt-4 text-center text-xs text-white/60">
-              {mode === 'login' ? (
+              {mode === 'login' || mode === 'code' ? (
                 <>
                   Chưa có tài khoản?{' '}
                   <button onClick={() => { setMode('register'); setErr('') }} className="font-bold text-[#F5C451] hover:underline">
@@ -401,10 +401,13 @@ export function HeaderAccountButton({ user, onUserChange, onSynced, onOpenProfil
       const u =
         mode === 'register'
           ? await registerAccount(username, password, displayName || username)
-          : await loginAccount(username, password)
+          : mode === 'code'
+            ? await quickLoginWithCode(quickCodeInput)
+            : await loginAccount(username, password)
       onUserChange(u)
       setShowModal(false)
       setPassword('')
+      setQuickCodeInput('')
       pushCloudHistory(loadHistory())
       pushCloudFavoritesBatch(loadFavorites())
       const cloud = await pullCloudUserData()

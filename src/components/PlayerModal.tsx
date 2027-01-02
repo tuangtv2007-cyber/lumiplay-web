@@ -10,6 +10,7 @@ import {
   RotateCcw,
   RotateCw,
   Settings,
+  SkipBack,
   SkipForward,
   Subtitles,
   Volume2,
@@ -150,6 +151,8 @@ export function PlayerModal({
   const [subColor, setSubColor] = useState<'#FFFFFF' | '#F5C451' | '#67E8F9'>('#FFFFFF')
   const [subSize, setSubSize] = useState(18)
   const [cues, setCues] = useState<Cue[]>([])
+  const [hlsLevels, setHlsLevels] = useState<{ index: number; label: string; height: number }[]>([])
+  const [selectedLevel, setSelectedLevel] = useState<number>(-1)
   const [autoNext, setAutoNext] = useState(() => isAutoNextEnabled(movie.slug))
   const [nextCountdown, setNextCountdown] = useState<number | null>(null)
 
@@ -242,6 +245,8 @@ export function PlayerModal({
     setFallbackEmbed(null)
     setNextCountdown(null)
     setCues([])
+    setHlsLevels([])
+    setSelectedLevel(-1)
 
     ;(async () => {
       try {
@@ -316,7 +321,25 @@ export function PlayerModal({
               }
             }
           }
-          hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          hls.on(Hls.Events.MANIFEST_PARSED, (_ev, data) => {
+            if (Array.isArray(data?.levels) && data.levels.length > 1) {
+              const seen = new Set<number>()
+              const lvls = data.levels
+                .map((lv, idx) => ({
+                  index: idx,
+                  height: lv.height || 0,
+                  label: lv.height ? `${lv.height}p` : `${Math.round((lv.bitrate || 0) / 1000)}kbps`,
+                }))
+                .filter((lv) => {
+                  if (lv.height > 0) {
+                    if (seen.has(lv.height)) return false
+                    seen.add(lv.height)
+                  }
+                  return true
+                })
+                .sort((a, b) => b.height - a.height)
+              setHlsLevels(lvls)
+            }
             applySeek()
             video.volume = volume
             video.muted = muted
@@ -422,7 +445,12 @@ export function PlayerModal({
         v.muted = !v.muted
         setMuted(v.muted)
         showToast(v.muted ? '🔇 Đã tắt tiếng' : '🔊 Đã bật tiếng')
+      } else if (e.code === 'KeyP' && epIdx > 0) {
+        setNextCountdown(null)
+        setEpIdx((i) => Math.max(0, i - 1))
+        showToast(`⏮ Chuyển về Tập ${episodes[epIdx - 1]?.name || ''}`)
       } else if (e.code === 'KeyN' && epIdx + 1 < episodes.length) {
+        setNextCountdown(null)
         setEpIdx((i) => i + 1)
         showToast(`⏭ Chuyển sang Tập ${episodes[epIdx + 1]?.name || ''}`)
       } else if (e.code === 'Escape' && !document.fullscreenElement) {
@@ -826,6 +854,20 @@ export function PlayerModal({
               </div>
 
               <div className="flex items-center gap-1.5">
+                {epIdx > 0 && (
+                  <button
+                    onClick={() => {
+                      setNextCountdown(null)
+                      setEpIdx(epIdx - 1)
+                      showToast(`⏮ Tập ${episodes[epIdx - 1]?.name || ''}`)
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-bold text-white/90 transition hover:bg-[#F5C451] hover:text-[#0A0A14]"
+                    title="Tập trước (Phím P)"
+                  >
+                    <SkipBack size={15} />
+                    <span className="hidden sm:inline">Tập trước</span>
+                  </button>
+                )}
                 {epIdx + 1 < episodes.length && (
                   <button
                     onClick={() => {
@@ -901,7 +943,31 @@ export function PlayerModal({
 
       {/* Compact Settings Popup */}
       {showSettings && (
-        <div className="absolute bottom-20 right-4 z-30 w-60 space-y-2 rounded-2xl border border-white/15 bg-[#141724]/95 p-3 text-xs shadow-2xl">
+        <div className="animate-pop-in absolute bottom-20 right-4 z-30 w-64 space-y-2 rounded-2xl border border-white/15 bg-[#141724]/95 p-3 text-xs shadow-2xl backdrop-blur-xl">
+          {hlsLevels.length > 1 && (
+            <button
+              onClick={() => {
+                const opts = [-1, ...hlsLevels.map((l) => l.index)]
+                const curPos = opts.indexOf(selectedLevel)
+                const nextLvl = opts[(curPos + 1) % opts.length]
+                setSelectedLevel(nextLvl)
+                if (hlsRef.current) {
+                  hlsRef.current.currentLevel = nextLvl
+                }
+                const label =
+                  nextLvl === -1 ? 'Tự động' : hlsLevels.find((l) => l.index === nextLvl)?.label || 'HD'
+                showToast(`Chất lượng: ${label}`)
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-white/10"
+            >
+              <span>Chất lượng video</span>
+              <span className="font-bold text-[#F5C451]">
+                {selectedLevel === -1
+                  ? 'Tự động'
+                  : hlsLevels.find((l) => l.index === selectedLevel)?.label || 'HD'}
+              </span>
+            </button>
+          )}
           <button
             onClick={() => setSubBg(!subBg)}
             className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-white/10"

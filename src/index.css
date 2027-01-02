@@ -1,6 +1,15 @@
 @import "tailwindcss";
 
+:root {
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring-snappy: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 @layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
   html, body {
     background-color: #0A0A14;
     color: #F4F6FA;
@@ -44,7 +53,7 @@
 }
 
 .animate-pop-in {
-  animation: popIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: popIn 0.18s var(--ease-spring-snappy) forwards;
 }
 
 @keyframes heroTextIn {
@@ -59,7 +68,7 @@
 }
 
 .animate-hero-text {
-  animation: heroTextIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: heroTextIn 0.55s var(--ease-out-expo) forwards;
 }
 
 @keyframes heroProgress {
@@ -74,4 +83,15 @@
 .animate-hero-progress {
   transform-origin: left;
   animation: heroProgress 6s linear forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

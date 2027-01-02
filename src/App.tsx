@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  ArrowUp,
   Bookmark,
   ChevronLeft,
   ChevronRight,
   Compass,
   Download,
+  Heart,
   Home,
   Play,
   RefreshCw,
@@ -59,6 +61,7 @@ import {
   mergeCloudDataIntoLocal,
   removeHistoryItem,
   saveSources,
+  toggleFavorite,
   withDefaultBackupUrls,
 } from './store/localStore'
 import type { ApiSourceConfig, EpisodeServer, MovieDetail, MovieItem, SubSourceItem } from './types/movie'
@@ -390,6 +393,13 @@ export function App() {
   const [authUser, setAuthUser] = useState<AuthUser | null>(() => getSavedUser())
   const [, setLibRefresh] = useState(0)
   const [historyFilter, setHistoryFilter] = useState('')
+  const [showScrollTop, setShowScrollTop] = useState(false)
+
+  useEffect(() => {
+    const onScroll = () => setShowScrollTop(window.scrollY > 480)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
   const [sources, setSources] = useState<ApiSourceConfig[]>(() => loadSources())
   const hasCloudSourcesRef = useRef(false)
   const [headerSearchFocused, setHeaderSearchFocused] = useState(false)
@@ -436,7 +446,7 @@ export function App() {
   const downloadMenuRef = useRef<HTMLDivElement>(null)
   const [showTvGuide, setShowTvGuide] = useState(false)
   const [copiedTvCode, setCopiedTvCode] = useState(false)
-  const TV_DOWNLOADER_CODE = 'tinyurl.com/27ct2tue'
+  const TV_DOWNLOADER_CODE = 'tinyurl.com/2cqxlbps'
 
   // Close download dropdown when clicking outside or pressing Escape
   useEffect(() => {
@@ -1897,6 +1907,7 @@ export function App() {
                 onClick={() => {
                   const next = Math.max(1, browsePage - 1)
                   setBrowsePage(next)
+                  window.scrollTo({ top: 0, behavior: 'smooth' })
                   navigateUrl(
                     buildBrowseUrl({
                       cat: browseCat,
@@ -1939,6 +1950,7 @@ export function App() {
                       key={p}
                       onClick={() => {
                         setBrowsePage(p)
+                        window.scrollTo({ top: 0, behavior: 'smooth' })
                         navigateUrl(
                           buildBrowseUrl({
                             cat: browseGenre ? undefined : browseCat,
@@ -1968,6 +1980,7 @@ export function App() {
                 onClick={() => {
                   const next = Math.min(browseTotalPages, browsePage + 1)
                   setBrowsePage(next)
+                  window.scrollTo({ top: 0, behavior: 'smooth' })
                   navigateUrl(
                     buildBrowseUrl({
                       cat: browseCat,
@@ -2132,63 +2145,214 @@ export function App() {
               }}
               onSynced={() => setLibRefresh((n) => n + 1)}
             />
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold">Lịch sử xem</h2>
-              <button
-                onClick={() => {
-                  clearHistory()
-                  setHistoryFilter('')
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-xs text-red-400 hover:bg-red-500/20"
-              >
-                <Trash2 size={14} /> Xóa lịch sử
-              </button>
-            </div>
-            <input
-              value={historyFilter}
-              onChange={(e) => setHistoryFilter(e.target.value)}
-              placeholder="Tìm trong lịch sử xem..."
-              className="w-full rounded-xl border border-white/10 bg-[#141724] px-3.5 py-2 text-xs text-white focus:border-[#F5C451] focus:outline-none"
-            />
-            <div className="space-y-2.5">
-              {loadHistory()
-                .filter((h) => h.name.toLowerCase().includes(historyFilter.toLowerCase()))
-                .map((h) => (
-                  <button
-                    key={h.slug}
-                    onClick={() =>
-                      openMovie({
-                        name: h.name,
-                        originName: h.originName,
-                        slug: h.slug,
-                        posterUrl: h.posterUrl,
-                        thumbUrl: h.posterUrl,
-                        source: h.source,
-                      })
-                    }
-                    className="flex w-full items-center gap-3 rounded-xl bg-[#141724] p-2.5 text-left ring-1 ring-white/10 hover:ring-[#F5C451]"
-                  >
-                    <img
-                      src={h.posterUrl}
-                      alt={h.name}
-                      onError={(e) => {
-                        e.currentTarget.src = '/icon-512.png'
-                      }}
-                      className="h-16 w-12 rounded-lg bg-[#1C2136] object-cover"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-bold text-white">{h.name}</p>
-                      <p className="text-xs text-[#F5C451]">{formatEpisodeBadge(h.episodeName) || 'Xem tiếp'}</p>
+            {(() => {
+              const allHist = loadHistory()
+              const allFavs = loadFavorites()
+              const kw = historyFilter.trim().toLowerCase()
+              const filteredHist = kw
+                ? allHist.filter(
+                    (h) =>
+                      h.name.toLowerCase().includes(kw) ||
+                      (h.originName || '').toLowerCase().includes(kw)
+                  )
+                : allHist
+              const filteredFavs = kw
+                ? allFavs.filter(
+                    (m) =>
+                      m.name.toLowerCase().includes(kw) ||
+                      (m.originName || '').toLowerCase().includes(kw)
+                  )
+                : allFavs
+
+              return (
+                <>
+                  {(allHist.length > 0 || allFavs.length > 0) && (
+                    <div className="relative">
+                      <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/40" />
+                      <input
+                        value={historyFilter}
+                        onChange={(e) => setHistoryFilter(e.target.value)}
+                        placeholder="Tìm nhanh trong lịch sử xem & phim yêu thích..."
+                        className="w-full rounded-xl border border-white/10 bg-[#141724] py-2.5 pl-10 pr-9 text-xs text-white placeholder:text-white/40 focus:border-[#F5C451] focus:outline-none"
+                      />
+                      {historyFilter && (
+                        <button
+                          type="button"
+                          onClick={() => setHistoryFilter('')}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-white/50 hover:bg-white/10 hover:text-white"
+                          aria-label="Xóa tìm kiếm"
+                        >
+                          <X size={13} />
+                        </button>
+                      )}
                     </div>
-                  </button>
-                ))}
-            </div>
-            <h2 className="pt-2 text-lg font-bold">Phim yêu thích</h2>
-            <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
-              {loadFavorites().map((m) => (
-                <MovieCard key={m.slug} movie={m} onClick={openMovie} />
-              ))}
-            </div>
+                  )}
+
+                  {allHist.length === 0 && allFavs.length === 0 ? (
+                    <div className="rounded-2xl border border-white/10 bg-[#141724] px-6 py-14 text-center">
+                      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F5C451]/15 text-[#F5C451]">
+                        <Bookmark size={22} />
+                      </div>
+                      <h3 className="text-base font-extrabold text-white">Tủ phim cá nhân của bạn đang trống</h3>
+                      <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-white/55">
+                        Các bộ phim bạn đang xem dở và phim đánh dấu Yêu thích sẽ tự động lưu tại đây để xem tiếp nhanh chóng.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => goTab('browse')}
+                        className="mt-5 inline-flex items-center gap-1.5 rounded-full bg-[#F5C451] px-5 py-2.5 text-xs font-extrabold text-[#0A0A14] shadow transition hover:brightness-110"
+                      >
+                        <Compass size={14} /> Khám phá phim ngay
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      {/* Watch History Section */}
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between">
+                          <h2 className="text-base font-bold text-white sm:text-lg">
+                            Lịch sử xem{' '}
+                            <span className="text-xs font-semibold text-white/45">({filteredHist.length})</span>
+                          </h2>
+                          {allHist.length > 0 && (
+                            <button
+                              onClick={() => {
+                                clearHistory()
+                                setHistoryFilter('')
+                                setLibRefresh((n) => n + 1)
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-semibold text-red-400 transition hover:bg-red-500/20"
+                            >
+                              <Trash2 size={14} /> Xóa tất cả
+                            </button>
+                          )}
+                        </div>
+
+                        {filteredHist.length === 0 ? (
+                          <p className="rounded-xl border border-white/10 bg-[#141724]/60 px-4 py-6 text-center text-xs text-white/50">
+                            {kw ? `Không có phim nào trong lịch sử khớp với "${historyFilter}".` : 'Chưa có lịch sử xem phim.'}
+                          </p>
+                        ) : (
+                          <div className="space-y-2.5">
+                            {filteredHist.map((h) => {
+                              const pct =
+                                h.durationSec > 0
+                                  ? Math.min(99, Math.max(4, Math.round((h.positionSec / h.durationSec) * 100)))
+                                  : 0
+                              const fmtMin = (sec: number) => {
+                                const m = Math.floor(sec / 60)
+                                const s = Math.floor(sec % 60)
+                                return `${m}:${String(s).padStart(2, '0')}`
+                              }
+                              return (
+                                <div
+                                  key={h.slug}
+                                  className="group relative flex items-center gap-3 rounded-xl bg-[#141724] p-2.5 ring-1 ring-white/10 transition hover:ring-[#F5C451]/70"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openMovie({
+                                        name: h.name,
+                                        originName: h.originName,
+                                        slug: h.slug,
+                                        posterUrl: h.posterUrl,
+                                        thumbUrl: h.posterUrl,
+                                        source: h.source,
+                                      })
+                                    }
+                                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                                  >
+                                    <img
+                                      src={h.posterUrl}
+                                      alt={h.name}
+                                      onError={(e) => {
+                                        e.currentTarget.src = '/icon-512.png'
+                                      }}
+                                      className="h-16 w-12 shrink-0 rounded-lg bg-[#1C2136] object-cover"
+                                    />
+                                    <div className="min-w-0 flex-1 space-y-1">
+                                      <p className="truncate text-sm font-bold text-white group-hover:text-[#F5C451]">
+                                        {h.name}
+                                      </p>
+                                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                                        <span className="font-semibold text-[#F5C451]">
+                                          {formatEpisodeBadge(h.episodeName) || 'Đang xem'}
+                                        </span>
+                                        {h.durationSec > 0 && (
+                                          <span className="text-[11px] text-white/50">
+                                            • {fmtMin(h.positionSec)} / {fmtMin(h.durationSec)} ({pct}%)
+                                          </span>
+                                        )}
+                                      </div>
+                                      {pct > 0 && (
+                                        <div className="h-1 w-full max-w-xs overflow-hidden rounded-full bg-white/10">
+                                          <div
+                                            style={{ width: `${pct}%` }}
+                                            className="h-full rounded-full bg-[#F5C451]"
+                                          />
+                                        </div>
+                                      )}
+                                    </div>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      removeHistoryItem(h.slug)
+                                      setLibRefresh((n) => n + 1)
+                                    }}
+                                    title="Xóa phim này khỏi lịch sử"
+                                    className="shrink-0 rounded-lg p-2 text-white/45 transition hover:bg-red-500/15 hover:text-red-400"
+                                  >
+                                    <X size={15} />
+                                  </button>
+                                </div>
+                              )
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Favorites Section */}
+                      <div className="space-y-3 pt-2">
+                        <h2 className="flex items-center gap-2 text-base font-bold text-white sm:text-lg">
+                          <Heart size={16} className="text-[#F5C451]" />
+                          <span>Phim yêu thích</span>
+                          <span className="text-xs font-semibold text-white/45">({filteredFavs.length})</span>
+                        </h2>
+                        {filteredFavs.length === 0 ? (
+                          <p className="rounded-xl border border-white/10 bg-[#141724]/60 px-4 py-6 text-center text-xs text-white/50">
+                            {kw
+                              ? `Không có phim yêu thích nào khớp với "${historyFilter}".`
+                              : 'Chưa có phim yêu thích. Bấm nút Yêu thích trong trang phim để lưu vào đây.'}
+                          </p>
+                        ) : (
+                          <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
+                            {filteredFavs.map((m) => (
+                              <div key={m.slug} className="group/fav relative">
+                                <MovieCard movie={m} onClick={openMovie} />
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    toggleFavorite(m)
+                                    setLibRefresh((n) => n + 1)
+                                  }}
+                                  title="Bỏ khỏi Yêu thích"
+                                  className="absolute right-1.5 top-1.5 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/75 text-white/80 opacity-90 ring-1 ring-white/15 backdrop-blur-sm transition hover:bg-red-500 hover:text-white sm:opacity-0 sm:group-hover/fav:opacity-100"
+                                >
+                                  <X size={13} />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </>
+              )
+            })()}
           </div>
         ) : (
           <div className="mx-auto max-w-2xl space-y-5 px-4 pt-6">
@@ -2668,6 +2832,19 @@ export function App() {
           </div>
         )}
       </main>
+
+      {/* Floating Scroll-to-Top Button */}
+      {showScrollTop && !playerState && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          aria-label="Lên đầu trang"
+          title="Lên đầu trang"
+          className="animate-pop-in fixed bottom-20 right-4 z-30 flex h-10 w-10 items-center justify-center rounded-full bg-[#161B2E]/90 text-[#F5C451] shadow-xl ring-1 ring-[#F5C451]/40 backdrop-blur-md transition hover:scale-110 hover:bg-[#F5C451] hover:text-[#0A0A14] active:scale-95 md:bottom-7 md:right-7"
+        >
+          <ArrowUp size={18} />
+        </button>
+      )}
 
       {/* Mobile / iOS PWA Bottom Navigation */}
       <nav className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around border-t border-white/10 bg-[#0A0A14]/95 py-2 backdrop-blur-md md:hidden">

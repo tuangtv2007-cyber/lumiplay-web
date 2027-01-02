@@ -135,6 +135,11 @@ export function clearCloudHistory() {
   authFetch('/api/sync/history', { method: 'DELETE' }).catch(() => {})
 }
 
+export function removeCloudHistoryItem(slug: string) {
+  if (!getAuthToken() || !slug) return
+  authFetch(`/api/sync/history?slug=${encodeURIComponent(slug)}`, { method: 'DELETE' }).catch(() => {})
+}
+
 export function pushCloudFavorite(action: 'add' | 'remove', movie: MovieItem) {
   if (!getAuthToken()) return
   authFetch('/api/sync/favorite', {

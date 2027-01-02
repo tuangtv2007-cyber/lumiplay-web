@@ -4,6 +4,7 @@ import {
   getAuthToken,
   pushCloudFavorite,
   pushCloudHistory,
+  removeCloudHistoryItem,
 } from '../api/authSync'
 
 const KEY_HISTORY = 'lumiplay_history'
@@ -177,6 +178,7 @@ export function saveWatchProgress(item: WatchHistoryItem) {
 export function removeHistoryItem(slug: string) {
   const list = loadHistory().filter((h) => h.slug !== slug)
   localStorage.setItem(KEY_HISTORY, JSON.stringify(list))
+  removeCloudHistoryItem(slug)
 }
 
 export function clearHistory() {

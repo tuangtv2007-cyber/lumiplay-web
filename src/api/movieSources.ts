@@ -510,49 +510,110 @@ export async function getVsmovDetail(slug: string): Promise<{ detail: MovieDetai
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const data = await fetchJson<any>(`${base}/api/phim/${slug}`)
-    const m = data?.movie
-    if (!m) return { detail: null, servers: [] }
-    const detail: MovieDetail = {
-      name: String(m.name || slug),
-      originName: String(m.origin_name || ''),
-      slug: String(m.slug || slug),
-      content: String(m.content || '').replace(/<[^>]+>/g, ''),
-      posterUrl: fixImg(m.poster_url || m.thumb_url, base),
-      thumbUrl: fixImg(m.thumb_url || m.poster_url, base),
-      year: Number(m.year) || undefined,
-      quality: typeof m.quality === 'string' ? m.quality : 'HD',
-      lang: typeof m.lang === 'string' ? m.lang : 'Vietsub',
-      time: typeof m.time === 'string' ? m.time : '',
-      episodeCurrent: typeof m.episode_current === 'string' ? m.episode_current : '',
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      categories: Array.isArray(m.category) ? m.category.map((c: any) => String(c.name || '')).filter(Boolean) : [],
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      countries: Array.isArray(m.country) ? m.country.map((c: any) => String(c.name || '')).filter(Boolean) : [],
-      actors: parsePeopleList(m.actor),
-      directors: parsePeopleList(m.director),
-      imdbRating:
-        m.tmdb?.vote_average && Number(m.tmdb.vote_average) > 0
-          ? Number(m.tmdb.vote_average).toFixed(1)
-          : m.imdb?.vote_average && Number(m.imdb.vote_average) > 0
-            ? Number(m.imdb.vote_average).toFixed(1)
-            : undefined,
-      source: 'vsmov',
-    }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const servers: EpisodeServer[] = (data?.episodes || []).map((sv: any) => ({
-      serverName: String(sv.server_name || 'VSMOV'),
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      serverData: (sv.server_data || []).map((ep: any): EpisodeItem => ({
-        name: String(ep.name || 'Full'),
-        slug: String(ep.slug || 'full'),
-        linkEmbed: String(ep.link_embed || ''),
-        linkM3u8: String(ep.link_m3u8 || ''),
-      })),
-    }))
-    return { detail, servers }
+    return parseVsmovDetailPayload(data, slug, base)
   } catch {
     return { detail: null, servers: [] }
   }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function parseVsmovDetailPayload(data: any, slug: string, base: string): { detail: MovieDetail | null; servers: EpisodeServer[] } {
+  const m = data?.movie
+  if (!m) return { detail: null, servers: [] }
+  const detail: MovieDetail = {
+    name: String(m.name || slug),
+    originName: String(m.origin_name || ''),
+    slug: String(m.slug || slug),
+    content: String(m.content || '').replace(/<[^>]+>/g, ''),
+    posterUrl: fixImg(m.poster_url || m.thumb_url, base),
+    thumbUrl: fixImg(m.thumb_url || m.poster_url, base),
+    year: Number(m.year) || undefined,
+    quality: typeof m.quality === 'string' ? m.quality : 'HD',
+    lang: typeof m.lang === 'string' ? m.lang : 'Vietsub',
+    time: typeof m.time === 'string' ? m.time : '',
+    episodeCurrent: typeof m.episode_current === 'string' ? m.episode_current : '',
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    categories: Array.isArray(m.category) ? m.category.map((c: any) => String(c.name || '')).filter(Boolean) : [],
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    countries: Array.isArray(m.country) ? m.country.map((c: any) => String(c.name || '')).filter(Boolean) : [],
+    actors: parsePeopleList(m.actor),
+    directors: parsePeopleList(m.director),
+    imdbRating:
+      m.tmdb?.vote_average && Number(m.tmdb.vote_average) > 0
+        ? Number(m.tmdb.vote_average).toFixed(1)
+        : m.imdb?.vote_average && Number(m.imdb.vote_average) > 0
+          ? Number(m.imdb.vote_average).toFixed(1)
+          : undefined,
+    source: 'vsmov',
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const servers: EpisodeServer[] = (data?.episodes || []).map((sv: any) => ({
+    serverName: String(sv.server_name || 'VSMOV'),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    serverData: (sv.server_data || []).map((ep: any): EpisodeItem => ({
+      name: String(ep.name || 'Full'),
+      slug: String(ep.slug || 'full'),
+      linkEmbed: String(ep.link_embed || ''),
+      linkM3u8: String(ep.link_m3u8 || ''),
+    })),
+  })).filter((sv: EpisodeServer) => sv.serverData.length > 0)
+  return { detail, servers }
+}
+
+/**
+ * Direct browser-IP lookup for N1 (VSMOV, supports CORS Access-Control-Allow-Origin: *).
+ * Bypasses Cloudflare Worker's shared-IP 60 req/min 429 rate-limit on vsmov.com!
+ */
+export async function getVsmovDetailDirect(
+  slug: string,
+  searchTerm?: string
+): Promise<{ detail: MovieDetail | null; servers: EpisodeServer[] }> {
+  if (!isSourceEnabled('vsmov')) return { detail: null, servers: [] }
+  const bases = Array.from(new Set([getSourceBase('vsmov'), 'https://vsmov.com', 'https://vsmov.me']))
+  const baseSlug = slug.replace(/-(?:19|20)\d{2}$/, '')
+  const tryFetch = async (url: string) => {
+    const c = new AbortController()
+    const t = setTimeout(() => c.abort(), 3500)
+    try {
+      const r = await fetch(url, { signal: c.signal })
+      if (!r.ok) return null
+      return await r.json()
+    } catch {
+      return null
+    } finally {
+      clearTimeout(t)
+    }
+  }
+  for (const base of bases) {
+    const d1 = await tryFetch(`${base}/api/phim/${encodeURIComponent(slug)}`)
+    const p1 = parseVsmovDetailPayload(d1, slug, base)
+    if (p1.servers.length > 0) return p1
+    if (baseSlug && baseSlug !== slug) {
+      const d2 = await tryFetch(`${base}/api/phim/${encodeURIComponent(baseSlug)}`)
+      const p2 = parseVsmovDetailPayload(d2, baseSlug, base)
+      if (p2.servers.length > 0) return p2
+    }
+    if (searchTerm && searchTerm.trim().length >= 2) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const sr = (await tryFetch(`${base}/api/tim-kiem?keyword=${encodeURIComponent(searchTerm.trim())}&page=1`)) as any
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const items: any[] = Array.isArray(sr?.items) ? sr.items : []
+      const normKey = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]/g, '')
+      const targetK = normKey(searchTerm)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const matched = items.find((it: any) => {
+        const nk = normKey(String(it.name || ''))
+        const ok = normKey(String(it.origin_name || ''))
+        return (nk && nk === targetK) || (ok && ok === targetK) || String(it.slug || '') === slug || String(it.slug || '') === baseSlug
+      })
+      if (matched?.slug) {
+        const d3 = await tryFetch(`${base}/api/phim/${encodeURIComponent(String(matched.slug))}`)
+        const p3 = parseVsmovDetailPayload(d3, String(matched.slug), base)
+        if (p3.servers.length > 0) return p3
+      }
+    }
+  }
+  return { detail: null, servers: [] }
 }
 
 // ── 2. CineStream (PhimAPI / KKPhim) ─────────────────────────────────────

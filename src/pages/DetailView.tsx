@@ -7,6 +7,7 @@ import {
   getPhimApiDetail,
   getRophimDetail,
   getVsmovDetail,
+  getVsmovDetailDirect,
   searchPhimApi,
   searchVsmov,
 } from '../api/movieSources'
@@ -382,6 +383,27 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
         }
         setLoading(false)
         setMatchingMore(false)
+
+        // Direct client-IP recovery for N1 (VSMOV) when Cloudflare Worker egress IP hits vsmov's 60 req/min 429 limit!
+        if ((s.vsmov || []).length === 0) {
+          getVsmovDetailDirect(movie.slug, primaryDet.name || movie.name).then((vsDirect) => {
+            if (cancelled || vsDirect.servers.length === 0) return
+            setVsmovServers(vsDirect.servers)
+            if (vsDirect.detail) {
+              setSourceDetails((prev) => ({ ...prev, vsmov: vsDirect.detail! }))
+            }
+            const updatedSnap: CachedSources = {
+              ...snap,
+              vsmov: vsDirect.servers,
+              details: vsDirect.detail ? { ...snap.details, vsmov: vsDirect.detail } : snap.details,
+            }
+            sourceCache.set(movie.slug, updatedSnap)
+            if (primaryDet.slug && primaryDet.slug !== movie.slug) {
+              sourceCache.set(primaryDet.slug, updatedSnap)
+            }
+            notifySourceListeners(movie.slug, updatedSnap)
+          }).catch(() => {})
+        }
         return
       }
 

@@ -587,7 +587,11 @@ async function fetchEdgeText(url: string, referer = '', timeoutMs = 3500): Promi
 // ── Edge Source Fetchers for /api/movie-bundle ────────────────────────────
 async function edgeVsmovDetail(slug: string): Promise<{ detail: EdgeMovieDetail | null; servers: EdgeEpisodeServer[] }> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const data = await fetchEdgeJson<any>(`https://vsmov.com/api/phim/${encodeURIComponent(slug)}`)
+  let data = await fetchEdgeJson<any>(`https://vsmov.com/api/phim/${encodeURIComponent(slug)}`)
+  if (!data?.movie) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    data = await fetchEdgeJson<any>(`https://vsmov.me/api/phim/${encodeURIComponent(slug)}`)
+  }
   const m = data?.movie
   if (!m) return { detail: null, servers: [] }
   const detail: EdgeMovieDetail = {
@@ -763,15 +767,35 @@ async function edgeMotphimDetail(slug: string): Promise<{ detail: EdgeMovieDetai
 }
 
 async function edgeMephimDetail(slug: string): Promise<{ detail: EdgeMovieDetail | null; servers: EdgeEpisodeServer[] }> {
-  const html = await fetchEdgeText(`https://mephim.cc/phim/${slug}`, 'https://mephim.cc/', 2800)
+  const html = await fetchEdgeText(`https://mephim.cc/phim/${slug}`, 'https://mephim.cc/', 3800)
   if (!html) return { detail: null, servers: [] }
+  const title = decodeHtml(html.match(/<meta property="og:title" content="([^"]+)"/)?.[1] || slug)
+    .split(' - ')[0]
+    .split(' | ')[0]
   const m3u8 = html.match(/https?:\/\/[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*/)?.[0] || ''
-  const servers: EdgeEpisodeServer[] = m3u8
+  let servers: EdgeEpisodeServer[] = m3u8
     ? [{ serverName: 'MePhim #1', serverData: [{ name: 'Full', slug: 'full', linkEmbed: '', linkM3u8: m3u8 }] }]
     : []
+  if (servers.length === 0) {
+    const epSeen = new Set<string>()
+    const eps: EdgeEpisodeItem[] = []
+    const epRx = new RegExp(`href="((?:https?://mephim\\.cc)?/xem-phim/${slug}[^"]*)"`, 'gi')
+    let em: RegExpExecArray | null
+    while ((em = epRx.exec(html)) !== null && eps.length < 100) {
+      const rawUrl = em[1].startsWith('http') ? em[1] : `https://mephim.cc${em[1]}`
+      if (epSeen.has(rawUrl)) continue
+      epSeen.add(rawUrl)
+      const epSlug = rawUrl.split('/').filter(Boolean).pop() || `ep-${eps.length + 1}`
+      const numMatch = epSlug.match(/tap-(\d+)/i)
+      eps.push({ name: numMatch ? numMatch[1] : eps.length === 0 ? 'Full' : epSlug, slug: epSlug, linkEmbed: rawUrl, linkM3u8: '' })
+    }
+    if (eps.length > 0) {
+      servers = [{ serverName: 'MePhim Vietsub', serverData: eps }]
+    }
+  }
   return {
     detail: {
-      name: slug,
+      name: title,
       slug,
       content: '',
       posterUrl: `https://cdn.phimsrv.com/${slug}/poster_300.webp`,
@@ -977,7 +1001,7 @@ async function handleMovieBundle(request: Request, url: URL, ctx?: WorkerCtx): P
     year,
     isSeries: detectIsSeries(primaryDetail, primaryRes.servers),
   }
-  const searchTerms = Array.from(new Set([key, parenAlt, originKey].filter((t) => t.length >= 2))).slice(0, 2)
+  const searchTerms = Array.from(new Set([key, originKey, parenAlt].filter((t) => t.length >= 2))).slice(0, 3)
 
   const details: Partial<Record<EdgeSourceKey, EdgeMovieDetail>> = {}
   const sources: Record<EdgeSourceKey, EdgeEpisodeServer[]> = {

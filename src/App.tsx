@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowUp,
   Bookmark,
   ChevronLeft,
   ChevronRight,
   Compass,
+  Dices,
   Download,
   Heart,
   Home,
@@ -42,9 +43,13 @@ import {
 } from './api/movieSources'
 import { MovieCard } from './components/MovieCard'
 import { MovieRow } from './components/MovieRow'
-import { PlayerModal } from './components/PlayerModal'
 import { AccountPanel, HeaderAccountButton } from './components/AccountPanel'
-import { DetailView } from './pages/DetailView'
+
+const PlayerModal = lazy(() => import('./components/PlayerModal').then((m) => ({ default: m.PlayerModal })))
+const DetailView = lazy(() => import('./pages/DetailView').then((m) => ({ default: m.DetailView })))
+const RandomPickModal = lazy(() =>
+  import('./components/RandomPickModal').then((m) => ({ default: m.RandomPickModal }))
+)
 import {
   type AuthUser,
   fetchCloudAdminSources,
@@ -394,6 +399,12 @@ export function App() {
   const [, setLibRefresh] = useState(0)
   const [historyFilter, setHistoryFilter] = useState('')
   const [showScrollTop, setShowScrollTop] = useState(false)
+  const [showRandomPick, setShowRandomPick] = useState(false)
+
+  const randomPool = useMemo(() => {
+    const all = [...heroMovies, ...homeSections.flatMap((s) => s.items)]
+    return dedupeMovies(all)
+  }, [heroMovies, homeSections])
 
   useEffect(() => {
     const onScroll = () => setShowScrollTop(window.scrollY > 480)
@@ -446,7 +457,7 @@ export function App() {
   const downloadMenuRef = useRef<HTMLDivElement>(null)
   const [showTvGuide, setShowTvGuide] = useState(false)
   const [copiedTvCode, setCopiedTvCode] = useState(false)
-  const TV_DOWNLOADER_CODE = 'tinyurl.com/2dyfcpk5'
+  const TV_DOWNLOADER_CODE = 'tinyurl.com/255b8fwf'
 
   // Close download dropdown when clicking outside or pressing Escape
   useEffect(() => {
@@ -1276,6 +1287,17 @@ export function App() {
               </button>
             ))}
 
+            <button
+              type="button"
+              onClick={() => setShowRandomPick(true)}
+              disabled={randomPool.length === 0}
+              title="Hôm nay xem gì? — Chọn phim ngẫu nhiên"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#F5C451]/15 px-2.5 py-2 text-xs font-bold text-[#F5C451] ring-1 ring-[#F5C451]/35 transition hover:bg-[#F5C451] hover:text-[#0A0A14] active:scale-95 disabled:opacity-40 lg:px-3"
+            >
+              <Dices size={15} className="shrink-0" />
+              <span className="hidden xl:inline">Ngẫu nhiên</span>
+            </button>
+
             {/* Cobephim-style "Tải ứng dụng LumiPlay" dropdown (auto-synced with GitHub Releases) */}
             <div ref={downloadMenuRef} className="relative ml-1 shrink-0 lg:ml-2">
               <button
@@ -1342,23 +1364,31 @@ export function App() {
       {/* Main Content */}
       <main className="pb-20 md:pb-8">
         {selectedMovie ? (
-          <DetailView
-            movie={selectedMovie}
-            onBack={goBackStep}
-            onSelectMovie={openMovie}
-            onSearchActor={(actorName) => {
-              setSelectedMovie(null)
-              setQuery(actorName)
-              setTab('search')
-              navigateUrl(`/tim-kiem?q=${encodeURIComponent(actorName)}`)
-            }}
-            onSourceChange={(newSrc) => {
-              setSelectedMovie((prev) => (prev ? { ...prev, source: newSrc } : prev))
-              const srcParam = newSrc !== 'vsmov' ? `?src=${newSrc}` : ''
-              window.history.replaceState({}, '', `/phim/${encodeURIComponent(selectedMovie.slug)}${srcParam}`)
-            }}
-            onPlay={openPlayer}
-          />
+          <Suspense
+            fallback={
+              <div className="flex min-h-[60vh] items-center justify-center">
+                <div className="h-9 w-9 animate-spin rounded-full border-4 border-[#F5C451] border-t-transparent" />
+              </div>
+            }
+          >
+            <DetailView
+              movie={selectedMovie}
+              onBack={goBackStep}
+              onSelectMovie={openMovie}
+              onSearchActor={(actorName) => {
+                setSelectedMovie(null)
+                setQuery(actorName)
+                setTab('search')
+                navigateUrl(`/tim-kiem?q=${encodeURIComponent(actorName)}`)
+              }}
+              onSourceChange={(newSrc) => {
+                setSelectedMovie((prev) => (prev ? { ...prev, source: newSrc } : prev))
+                const srcParam = newSrc !== 'vsmov' ? `?src=${newSrc}` : ''
+                window.history.replaceState({}, '', `/phim/${encodeURIComponent(selectedMovie.slug)}${srcParam}`)
+              }}
+              onPlay={openPlayer}
+            />
+          </Suspense>
         ) : tab === 'home' ? (
           <div className="space-y-8 pb-6">
             {/* Compact VSMOV-Style Cinematic Hero Banner */}
@@ -1489,9 +1519,20 @@ export function App() {
               </div>
             )}
 
-            {/* Cobephim-style Topic Gradient Cards ("Bạn đang quan tâm gì?") */}
+            {/* Cobephim-style Topic Gradient Cards ("Bạn đang quan tâm gì?") + Random Pick CTA */}
             <section className="mx-auto max-w-[1440px] space-y-3 px-4 sm:px-6 lg:px-10">
-              <h2 className="text-base font-bold text-white sm:text-lg">Bạn đang quan tâm gì?</h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-white sm:text-lg">Bạn đang quan tâm gì?</h2>
+                {randomPool.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowRandomPick(true)}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#F5C451]/15 px-3.5 py-1.5 text-xs font-extrabold text-[#F5C451] ring-1 ring-[#F5C451]/40 transition hover:bg-[#F5C451] hover:text-[#0A0A14] active:scale-95"
+                  >
+                    <Dices size={14} /> Hôm nay xem gì?
+                  </button>
+                )}
+              </div>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
                 {TOPIC_CARDS.map((tp) => (
                   <button
@@ -2952,28 +2993,48 @@ export function App() {
         </div>
       )}
 
-      {/* Fullscreen Video Player Modal */}
+      {/* Random Movie Picker Modal (Hôm nay xem gì?) */}
+      {showRandomPick && (
+        <Suspense fallback={null}>
+          <RandomPickModal
+            open={showRandomPick}
+            pool={randomPool}
+            onClose={() => setShowRandomPick(false)}
+            onSelectMovie={openMovie}
+          />
+        </Suspense>
+      )}
+
+      {/* Fullscreen Video Player Modal (Lazy-loaded with hls-vendor chunk!) */}
       {playerState && (
-        <PlayerModal
-          movie={playerState.detail}
-          servers={playerState.servers}
-          initialServerIndex={playerState.serverIdx}
-          initialEpisodeIndex={playerState.epIdx}
-          initialPositionSec={playerState.posSec}
-          onSourceChange={(newSrc, newServers) => {
-            setPlayerState((prev) =>
-              prev ? { ...prev, detail: { ...prev.detail, source: newSrc }, servers: newServers, serverIdx: 0 } : prev
-            )
-            setSelectedMovie((prev) => (prev ? { ...prev, source: newSrc } : prev))
-          }}
-          onEpisodeChange={(epSlug, svIdx) => {
-            const srcParam = playerState.detail.source !== 'vsmov' ? `&src=${playerState.detail.source}` : ''
-            const slowParam = new URLSearchParams(window.location.search).get('slowTest') === '1' ? '&slowTest=1' : ''
-            const nextUrl = `/xem-phim/${encodeURIComponent(playerState.detail.slug)}?tap=${encodeURIComponent(epSlug)}&sv=${svIdx}${srcParam}${slowParam}`
-            window.history.replaceState({}, '', nextUrl)
-          }}
-          onClose={goBackStep}
-        />
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black">
+              <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#F5C451] border-t-transparent" />
+            </div>
+          }
+        >
+          <PlayerModal
+            movie={playerState.detail}
+            servers={playerState.servers}
+            initialServerIndex={playerState.serverIdx}
+            initialEpisodeIndex={playerState.epIdx}
+            initialPositionSec={playerState.posSec}
+            onSourceChange={(newSrc, newServers) => {
+              setPlayerState((prev) =>
+                prev ? { ...prev, detail: { ...prev.detail, source: newSrc }, servers: newServers, serverIdx: 0 } : prev
+              )
+              setSelectedMovie((prev) => (prev ? { ...prev, source: newSrc } : prev))
+            }}
+            onEpisodeChange={(epSlug, svIdx) => {
+              const srcParam = playerState.detail.source !== 'vsmov' ? `&src=${playerState.detail.source}` : ''
+              const slowParam = new URLSearchParams(window.location.search).get('slowTest') === '1' ? '&slowTest=1' : ''
+              const nextUrl = `/xem-phim/${encodeURIComponent(playerState.detail.slug)}?tap=${encodeURIComponent(epSlug)}&sv=${svIdx}${srcParam}${slowParam}`
+              window.history.replaceState({}, '', nextUrl)
+            }}
+            onClose={goBackStep}
+          />
+        </Suspense>
       )}
     </div>
   )

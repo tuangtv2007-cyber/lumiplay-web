@@ -40,6 +40,17 @@ function localApiProxyPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), localApiProxyPlugin()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/hls.js')) return 'hls-vendor'
+          if (id.includes('node_modules/lucide-react')) return 'icons-vendor'
+          if (id.includes('node_modules/react-dom') || id.includes('node_modules/react/')) return 'react-vendor'
+        },
+      },
+    },
+  },
   server: {
     host: true,
     port: 5173,

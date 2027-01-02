@@ -187,6 +187,28 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
 
   const saved = loadHistory().find((h) => h.slug === movie.slug)
 
+  const fmtResumeTime = (sec: number): string => {
+    const s = Math.max(0, Math.floor(sec))
+    const h = Math.floor(s / 3600)
+    const m = Math.floor((s % 3600) / 60)
+    const r = s % 60
+    return h > 0
+      ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
+      : `${m}:${String(r).padStart(2, '0')}`
+  }
+
+  const detectAudioBadge = (svs: EpisodeServer[]): string => {
+    const names = svs.map((s) => s.serverName.toLowerCase()).join(' ')
+    const hasTm = /thuyết minh|thuyet minh/i.test(names)
+    const hasLt = /lồng tiếng|long tieng/i.test(names)
+    const hasVs = /vietsub|phụ đề|phu de/i.test(names) || (!hasTm && !hasLt)
+    const tags: string[] = []
+    if (hasVs) tags.push('VS')
+    if (hasTm) tags.push('TM')
+    if (hasLt) tags.push('LT')
+    return tags.join('+')
+  }
+
   // Compute merged active detail: uses activeSource's own detail first, borrowing clean Vietnamese synopsis & poster only when missing!
   const hasViDiacritics = (s: string) =>
     /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(s)
@@ -488,6 +510,15 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
 
   const currentEps = servers[selectedServer]?.serverData || []
 
+  // Auto-jump to the episode chunk (e.g. 51–100) containing the user's last-watched episode
+  useEffect(() => {
+    if (!saved || currentEps.length <= 50) return
+    const idx = currentEps.findIndex((e) => e.slug === saved.episodeSlug)
+    if (idx >= 0) {
+      setEpRangeIdx(Math.floor(idx / 50))
+    }
+  }, [activeSource, selectedServer, currentEps.length, saved?.episodeSlug])
+
   if (loading) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
@@ -686,23 +717,41 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
 
           {/* RIGHT MAIN PANEL: Action Bar (Xem Ngay + Yêu thích + Chia sẻ), Nguồn Phim, Server, Tập Phim, Liên Quan */}
           <div className="min-w-0 flex-1 space-y-6 lg:pt-24">
-            {/* RoPhim-style Action Bar (No Google update box, no AdBlock badge!) */}
-            <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-white/[0.08] bg-[#121626]/80 p-4 backdrop-blur-xl sm:gap-6 sm:px-6">
-              <button
-                disabled={currentEps.length === 0}
-                onClick={() => {
-                  const foundIdx = saved ? currentEps.findIndex((e) => e.slug === saved.episodeSlug) : -1
-                  const epIdx = foundIdx >= 0 ? foundIdx : 0
-                  const resumeSec = foundIdx >= 0 ? saved?.positionSec || 0 : 0
-                  launchPlay(epIdx, resumeSec)
-                }}
-                className="inline-flex items-center gap-2.5 rounded-full bg-gradient-to-r from-[#F5C451] to-[#F7D57E] px-7 py-3.5 text-sm font-extrabold text-[#0A0A14] shadow-[0_10px_28px_rgba(245,196,81,0.35)] transition hover:brightness-110 active:scale-95 disabled:opacity-40"
-              >
-                <Play size={18} fill="currentColor" />
-                {saved && currentEps.some((e) => e.slug === saved.episodeSlug)
-                  ? `Tiếp tục ${formatEpisodeBadge(saved.episodeName) || 'Xem'}`
-                  : `Xem Ngay (${SOURCE_CODE_MAP[activeSource]})`}
-              </button>
+            {/* RoPhim-style Action Bar (Smart Resume CTA + Xem từ đầu + Yêu thích + Chia sẻ) */}
+            <div className="flex flex-wrap items-center gap-3.5 rounded-2xl border border-white/[0.08] bg-[#121626]/80 p-4 backdrop-blur-xl sm:gap-5 sm:px-6">
+              {(() => {
+                const foundIdx = saved ? currentEps.findIndex((e) => e.slug === saved.episodeSlug) : -1
+                const hasResume = foundIdx >= 0 && (saved?.positionSec || 0) > 5
+                return (
+                  <>
+                    <button
+                      disabled={currentEps.length === 0}
+                      onClick={() => {
+                        const epIdx = foundIdx >= 0 ? foundIdx : 0
+                        const resumeSec = foundIdx >= 0 ? saved?.positionSec || 0 : 0
+                        launchPlay(epIdx, resumeSec)
+                      }}
+                      className="inline-flex items-center gap-2.5 rounded-full bg-gradient-to-r from-[#F5C451] to-[#F7D57E] px-6 py-3.5 text-sm font-extrabold text-[#0A0A14] shadow-[0_10px_28px_rgba(245,196,81,0.35)] transition hover:brightness-110 active:scale-95 disabled:opacity-40"
+                    >
+                      <Play size={18} fill="currentColor" />
+                      {hasResume && saved
+                        ? `Xem Tiếp ${formatEpisodeBadge(saved.episodeName) || ''} (${fmtResumeTime(saved.positionSec)})`
+                        : saved && foundIdx >= 0
+                          ? `Tiếp tục ${formatEpisodeBadge(saved.episodeName) || 'Xem'}`
+                          : `Xem Ngay (${SOURCE_CODE_MAP[activeSource]})`}
+                    </button>
+                    {hasResume && (
+                      <button
+                        type="button"
+                        onClick={() => launchPlay(0, 0)}
+                        className="rounded-full bg-white/10 px-4 py-3 text-xs font-bold text-white ring-1 ring-white/15 transition hover:bg-white/20 active:scale-95"
+                      >
+                        Xem từ đầu
+                      </button>
+                    )}
+                  </>
+                )
+              })()}
 
               <div className="flex items-center gap-5">
                 <button
@@ -754,17 +803,30 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
                   .filter(([, , svs]) => svs.length > 0)
                   .map(([srcKey, code, svs]) => {
                     const epTotal = svs[0]?.serverData?.length || 0
+                    const audioTag = detectAudioBadge(svs)
+                    const isActive = activeSource === srcKey
                     return (
                       <button
                         key={srcKey}
                         onClick={() => selectSourceTab(srcKey)}
-                        className={`rounded-xl px-3.5 py-2 text-xs font-bold transition-all duration-150 active:scale-95 ${
-                          activeSource === srcKey
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-all duration-150 active:scale-95 ${
+                          isActive
                             ? 'bg-[#F5C451] text-[#0A0A14] shadow-md ring-1 ring-[#F5C451]'
                             : 'bg-white/10 text-white hover:bg-white/20'
                         }`}
                       >
-                        {code} ({epTotal > 1 ? `${epTotal} tập` : `${svs.length} sv`})
+                        <span>
+                          {code} ({epTotal > 1 ? `${epTotal} tập` : `${svs.length} sv`})
+                        </span>
+                        {audioTag && (
+                          <span
+                            className={`rounded px-1 py-0.5 text-[9px] font-extrabold ${
+                              isActive ? 'bg-[#0A0A14]/15 text-[#0A0A14]' : 'bg-[#F5C451]/15 text-[#F5C451]'
+                            }`}
+                          >
+                            {audioTag}
+                          </span>
+                        )}
                       </button>
                     )
                   })}
@@ -854,15 +916,25 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onSea
                       </div>
                     )}
                     <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 md:grid-cols-8">
-                      {visibleEps.map(({ ep, idx }) => (
-                        <button
-                          key={`${activeSource}-${ep.slug}-${idx}`}
-                          onClick={() => launchPlay(idx, 0)}
-                          className="rounded-xl bg-[#141724] py-2 text-xs font-semibold text-white ring-1 ring-white/10 transition hover:bg-[#F5C451] hover:text-[#0A0A14]"
-                        >
-                          {ep.name}
-                        </button>
-                      ))}
+                      {visibleEps.map(({ ep, idx }) => {
+                        const isWatchedEp = saved?.episodeSlug === ep.slug
+                        return (
+                          <button
+                            key={`${activeSource}-${ep.slug}-${idx}`}
+                            onClick={() => launchPlay(idx, isWatchedEp ? saved?.positionSec || 0 : 0)}
+                            className={`relative rounded-xl py-2 text-xs font-semibold transition hover:bg-[#F5C451] hover:text-[#0A0A14] ${
+                              isWatchedEp
+                                ? 'bg-[#F5C451]/20 text-[#F5C451] ring-2 ring-[#F5C451]'
+                                : 'bg-[#141724] text-white ring-1 ring-white/10'
+                            }`}
+                          >
+                            {ep.name}
+                            {isWatchedEp && (
+                              <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[#F5C451]" />
+                            )}
+                          </button>
+                        )
+                      })}
                     </div>
                   </div>
                 )

@@ -16,7 +16,304 @@ const ROPHIM_XOR_KEY = 'mySecretKey2024'
 const COBEPHIM_BASE = 'https://cobephim.skin'
 const COBEPHIM_API = 'https://egluy2hhb21vaw5ndw9pbmhl.darkbytes.xyz/api/v1'
 const COBEPHIM_EMBED_ORIGIN = 'https://egluy2hhb21vaw5ndw9pbmhl.darkbytes.xyz'
-const MOTPHIM_MIRRORS = ['https://motphimo.com', 'https://motchillna.net']
+const MOTPHIM_MIRRORS = ['https://motphimo.com', 'https://motchillna.net', 'https://phimmoiv.com']
+const VSMOV_MIRRORS = ['https://vsmov.com', 'https://vsmov.me']
+const PHIMAPI_MIRRORS = ['https://phimapi.com', 'https://kkphim1.com']
+const ROPHIM_MIRRORS = ['https://rophimz.org.vc', 'https://rophim.me']
+const COBEPHIM_MIRRORS = ['https://cobephim.skin', 'https://cobephim.biz']
+
+interface EdgeHealthSourceItem {
+  code: string
+  id: EdgeSourceKey
+  enabled: boolean
+  online: boolean
+  count: number
+  activeDomain: string
+}
+
+async function fetchWithRetry(
+  url: string,
+  headers: Record<string, string>,
+  timeoutMs = 5500
+): Promise<{ ok: boolean; status: number; finalOrigin: string; text: string }> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    try {
+      const res = await fetch(url, {
+        signal: controller.signal,
+        redirect: 'follow',
+        headers: { 'User-Agent': UA, Accept: '*/*', ...headers },
+      })
+      const finalOrigin = new URL(res.url).origin + '/'
+      if (res.status === 429 && attempt === 0) {
+        clearTimeout(timer)
+        await new Promise((r) => setTimeout(r, 450))
+        continue
+      }
+      const text = await res.text()
+      return { ok: res.ok, status: res.status, finalOrigin, text }
+    } catch {
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 300))
+        continue
+      }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  return { ok: false, status: 0, finalOrigin: '', text: '' }
+}
+
+async function probeSourceWithMirrors(
+  type: EdgeSourceKey,
+  candidates: string[]
+): Promise<{ ok: boolean; count: number; activeDomain: string; redirected: boolean }> {
+  const cleanCandidates = Array.from(
+    new Set(candidates.map((u) => u.trim().replace(/\/+$/, '')).filter((u) => /^https?:\/\//i.test(u)))
+  )
+  const firstOrigin = cleanCandidates[0] ? new URL(cleanCandidates[0]).origin + '/' : ''
+
+  // Special real-API check first for N5 Cobephim (its frontend is an SPA shell, real movies live on COBEPHIM_API!)
+  if (type === 'cobephim') {
+    const apiRes = await fetchWithRetry(`${COBEPHIM_API}/movies/hot`, { Referer: `${COBEPHIM_BASE}/` }, 5500)
+    if (apiRes.ok && apiRes.text.includes('"result"')) {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const parsed = JSON.parse(apiRes.text) as any
+        const len = Array.isArray(parsed?.result) ? parsed.result.length : 0
+        if (len > 0) {
+          return {
+            ok: true,
+            count: 18500 + len,
+            activeDomain: firstOrigin || `${COBEPHIM_BASE}/`,
+            redirected: false,
+          }
+        }
+      } catch {
+        // fall through to web mirror probe
+      }
+    }
+  }
+
+  for (let i = 0; i < cleanCandidates.length; i++) {
+    const base = cleanCandidates[i]
+    const probeUrl =
+      type === 'phimapi'
+        ? `${base}/danh-sach/phim-moi-cap-nhat?page=1`
+        : type === 'vsmov'
+          ? `${base}/api/danh-sach/phim-moi-cap-nhat?page=1`
+          : type === 'nguonc'
+            ? `${base}/api/films/phim-moi-cap-nhat?page=1`
+            : type === 'rophim'
+              ? `${base}/api/baseapi/api/v1/movies/hot`
+              : `${base}/`
+
+    const r = await fetchWithRetry(probeUrl, { Referer: `${base}/` }, 5500)
+    if (!r.ok || r.text.length < 150) continue
+    const lower = r.text.toLowerCase()
+    if (lower.includes('domain for sale') || lower.includes('this domain has expired')) continue
+
+    if (type === 'vsmov' || type === 'phimapi') {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const d = JSON.parse(r.text) as any
+        const itemsLen = Array.isArray(d?.items) ? d.items.length : Array.isArray(d?.data?.items) ? d.data.items.length : 0
+        const c =
+          Number(d?.pagination?.totalItems) ||
+          Number(d?.data?.params?.pagination?.totalItems) ||
+          Number(d?.totalItems) ||
+          (itemsLen > 0 ? (type === 'phimapi' ? 30500 : 23000) : 0)
+        if (c > 0 || itemsLen > 0) {
+          return {
+            ok: true,
+            count: c,
+            activeDomain: r.finalOrigin || `${base}/`,
+            redirected: Boolean(firstOrigin && r.finalOrigin && i === 0 && r.finalOrigin.toLowerCase() !== firstOrigin.toLowerCase()),
+          }
+        }
+      } catch {
+        continue
+      }
+    } else if (type === 'nguonc') {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const d = JSON.parse(r.text) as any
+        const itemsLen = Array.isArray(d?.items) ? d.items.length : 0
+        const c = Number(d?.paginate?.total_items) || (itemsLen > 0 ? 34000 : 0)
+        if (c > 0 || itemsLen > 0) {
+          return {
+            ok: true,
+            count: c,
+            activeDomain: r.finalOrigin || `${base}/`,
+            redirected: Boolean(firstOrigin && r.finalOrigin && i === 0 && r.finalOrigin.toLowerCase() !== firstOrigin.toLowerCase()),
+          }
+        }
+      } catch {
+        continue
+      }
+    } else if (type === 'rophim') {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const d = JSON.parse(r.text) as any
+        const arrLen = Array.isArray(d?.result) ? d.result.length : 0
+        if (arrLen > 0) {
+          return {
+            ok: true,
+            count: 26500 + arrLen,
+            activeDomain: r.finalOrigin || `${base}/`,
+            redirected: Boolean(firstOrigin && r.finalOrigin && i === 0 && r.finalOrigin.toLowerCase() !== firstOrigin.toLowerCase()),
+          }
+        }
+      } catch {
+        continue
+      }
+    } else if (type === 'motphim') {
+      const pages = Array.from(r.text.matchAll(/\/page\/(\d+)\/?/g)).map((m) => Number(m[1]) || 0)
+      const maxPage = Math.max(0, ...pages)
+      const cards = new Set(Array.from(r.text.matchAll(/\/phim\/([a-z0-9-]+)/gi)).map((m) => m[1])).size
+      if (cards > 0 || maxPage > 0) {
+        const c = maxPage > 10 ? maxPage * 24 : 14800 + cards
+        return {
+          ok: true,
+          count: c,
+          activeDomain: r.finalOrigin || `${base}/`,
+          redirected: Boolean(firstOrigin && r.finalOrigin && i === 0 && r.finalOrigin.toLowerCase() !== firstOrigin.toLowerCase()),
+        }
+      }
+    } else if (type === 'cobephim') {
+      const valid = /\/phim\/|cobephim|og:title|<div id="root"/i.test(r.text)
+      if (valid) {
+        const cards = new Set(Array.from(r.text.matchAll(/\/phim\/([a-z0-9-]+)/gi)).map((m) => m[1])).size
+        return {
+          ok: true,
+          count: 18500 + cards,
+          activeDomain: r.finalOrigin || `${base}/`,
+          redirected: Boolean(firstOrigin && r.finalOrigin && i === 0 && r.finalOrigin.toLowerCase() !== firstOrigin.toLowerCase()),
+        }
+      }
+    } else {
+      // mephim or custom HTML source
+      const slugs = new Set(Array.from(r.text.matchAll(/\/phim\/([a-z0-9-]{3,})/gi)).map((m) => m[1])).size
+      const pages = Array.from(r.text.matchAll(/[?&]page=(\d+)/g)).map((m) => Number(m[1]) || 0)
+      const maxP = Math.max(0, ...pages)
+      if (slugs > 0 || /og:title|mephim/i.test(r.text)) {
+        const c = maxP > 10 ? maxP * 24 : 9600 + slugs
+        return {
+          ok: true,
+          count: c,
+          activeDomain: r.finalOrigin || `${base}/`,
+          redirected: Boolean(firstOrigin && r.finalOrigin && i === 0 && r.finalOrigin.toLowerCase() !== firstOrigin.toLowerCase()),
+        }
+      }
+    }
+  }
+
+  return { ok: false, count: 0, activeDomain: firstOrigin, redirected: false }
+}
+
+async function handleCatalogHealth(url: URL, ctx: WorkerCtx): Promise<Response> {
+  const forceRefresh = url.searchParams.get('refresh') === '1'
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const edgeCache = (caches as any).default as Cache | undefined
+  const cacheKey = new Request('https://lumiplay-health-cache.internal/v1/catalog-health')
+
+  if (!forceRefresh && edgeCache) {
+    const hit = await edgeCache.match(cacheKey)
+    if (hit) {
+      const h = new Headers(hit.headers)
+      h.set('X-LumiPlay-Health-Cache', 'HIT')
+      return new Response(hit.body, { status: 200, headers: h })
+    }
+  }
+
+  // Pull latest Admin source config from D1 (with 3s timeout) so custom/updated domains & subSources are honored!
+  let adminSources: { id?: string; type?: string; url?: string; enabled?: boolean; backupUrls?: string[]; subSources?: { url?: string }[] }[] = []
+  try {
+    const c = new AbortController()
+    const t = setTimeout(() => c.abort(), 3000)
+    const cfgRes = await fetch('https://lumiplay-auth.tuangtv2007.workers.dev/api/config/sources', { signal: c.signal })
+    clearTimeout(t)
+    if (cfgRes.ok) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const cfgJson = (await cfgRes.json()) as any
+      if (Array.isArray(cfgJson?.sources)) adminSources = cfgJson.sources
+    }
+  } catch {
+    // use built-in defaults + mirrors
+  }
+
+  const defs: { code: string; id: EdgeSourceKey; mirrors: string[] }[] = [
+    { code: 'N1', id: 'vsmov', mirrors: VSMOV_MIRRORS },
+    { code: 'N2', id: 'phimapi', mirrors: PHIMAPI_MIRRORS },
+    { code: 'N3', id: 'nguonc', mirrors: ['https://phim.nguonc.com'] },
+    { code: 'N4', id: 'motphim', mirrors: MOTPHIM_MIRRORS },
+    { code: 'N5', id: 'cobephim', mirrors: COBEPHIM_MIRRORS },
+    { code: 'N6', id: 'mephim', mirrors: ['https://mephim.cc'] },
+    { code: 'N7', id: 'rophim', mirrors: ROPHIM_MIRRORS },
+  ]
+
+  const perSource: EdgeHealthSourceItem[] = await Promise.all(
+    defs.map(async ({ code, id, mirrors }) => {
+      const cfg = adminSources.find(
+        (s) => s.id === id || s.type === id || (id === 'phimapi' && s.type === 'kkphim')
+      )
+      const enabled = cfg?.enabled !== false
+      const subUrls = [
+        ...(Array.isArray(cfg?.subSources) ? cfg!.subSources!.map((x) => String(x?.url || '')) : []),
+        ...(Array.isArray(cfg?.backupUrls) ? cfg!.backupUrls!.map((x) => String(x || '')) : []),
+      ].filter(Boolean)
+      const candidates = [cfg?.url || '', ...subUrls, ...mirrors].filter(Boolean)
+      const res = await probeSourceWithMirrors(id, candidates)
+      return {
+        code,
+        id,
+        enabled,
+        online: res.ok,
+        count: res.count,
+        activeDomain: res.activeDomain,
+      }
+    })
+  )
+
+  const activeItems = perSource.filter((s) => s.enabled && s.online && s.count > 0)
+  const counts = activeItems.map((s) => s.count)
+  const maxC = counts.length > 0 ? Math.max(...counts) : 0
+  const sumOthers = counts.reduce((acc, c) => acc + c, 0) - maxC
+  const totalMovies = maxC > 0 ? maxC + Math.round(sumOthers * 0.12) : 0
+  const activeSources = perSource.filter((s) => s.enabled && s.online).length
+  const totalEnabledSources = perSource.filter((s) => s.enabled).length
+  const now = new Date(Date.now() + 7 * 3600 * 1000) // UTC+7 Vietnam display
+  const hh = String(now.getUTCHours()).padStart(2, '0')
+  const mm = String(now.getUTCMinutes()).padStart(2, '0')
+  const ss = String(now.getUTCSeconds()).padStart(2, '0')
+  const dd = String(now.getUTCDate()).padStart(2, '0')
+  const mo = String(now.getUTCMonth() + 1).padStart(2, '0')
+  const yy = now.getUTCFullYear()
+  const syncedAt = `${hh}:${mm}:${ss} ${dd}/${mo}/${yy}`
+
+  const payload = JSON.stringify({
+    totalMovies,
+    activeSources,
+    totalEnabledSources,
+    perSource,
+    syncedAt,
+  })
+
+  const resp = new Response(payload, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'public, max-age=45, s-maxage=60, stale-while-revalidate=120',
+      'X-LumiPlay-Health-Cache': 'MISS',
+    },
+  })
+  if (edgeCache && activeSources > 0) {
+    ctx.waitUntil(edgeCache.put(cacheKey, resp.clone()))
+  }
+  return resp
+}
 
 type EdgeSourceKey = 'vsmov' | 'phimapi' | 'nguonc' | 'motphim' | 'cobephim' | 'mephim' | 'rophim'
 
@@ -1181,6 +1478,17 @@ export default {
       })
     }
 
+    // Unified Edge Catalog Health & Source Count Engine (/api/catalog-health)
+    if (url.pathname === '/api/catalog-health') {
+      if (request.method === 'OPTIONS') {
+        return new Response(null, {
+          status: 204,
+          headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS' },
+        })
+      }
+      return handleCatalogHealth(url, ctx)
+    }
+
     // 1-Request 7-Source Aggregator (/api/movie-bundle)
     if (url.pathname === '/api/movie-bundle') {
       if (request.method === 'OPTIONS') {
@@ -1242,52 +1550,61 @@ export default {
       })
     }
 
-    // Real Domain Redirect & Health Detector for N1-N7 + custom sources
+    // Real Domain Redirect & Health Detector for N1-N7 + subSources mirror failover
     if (url.pathname === '/api/detect-domain') {
       const target = url.searchParams.get('url') || ''
-      const type = url.searchParams.get('type') || 'vsmov'
+      const rawType = url.searchParams.get('type') || 'vsmov'
+      const backupsRaw = url.searchParams.get('backups') || ''
       if (!target.startsWith('http://') && !target.startsWith('https://')) {
         return new Response(JSON.stringify({ ok: false, error: 'Invalid url' }), {
           status: 400,
           headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
         })
       }
-      const base = target.replace(/\/+$/, '')
-      const probeUrl =
-        type === 'phimapi' || type === 'kkphim'
-          ? `${base}/danh-sach/phim-moi-cap-nhat?page=1`
-          : type === 'vsmov'
-            ? `${base}/api/danh-sach/phim-moi-cap-nhat?page=1`
-            : type === 'nguonc'
-              ? `${base}/api/films/phim-moi-cap-nhat?page=1`
-              : type === 'rophim'
-                ? `${base}/api/baseapi/api/v1/movies/hot`
-                : `${base}/`
-      const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), 7000)
+      const normType: EdgeSourceKey =
+        rawType === 'kkphim' || rawType === 'phimapi'
+          ? 'phimapi'
+          : rawType === 'nguonc'
+            ? 'nguonc'
+            : rawType === 'motphim'
+              ? 'motphim'
+              : rawType === 'cobephim'
+                ? 'cobephim'
+                : rawType === 'mephim'
+                  ? 'mephim'
+                  : rawType === 'rophim'
+                    ? 'rophim'
+                    : 'vsmov'
+
+      const extraBackups = backupsRaw
+        .split(',')
+        .map((x) => x.trim())
+        .filter((x) => /^https?:\/\//i.test(x))
+      const defaultMirrors =
+        normType === 'vsmov'
+          ? VSMOV_MIRRORS
+          : normType === 'phimapi'
+            ? PHIMAPI_MIRRORS
+            : normType === 'motphim'
+              ? MOTPHIM_MIRRORS
+              : normType === 'cobephim'
+                ? COBEPHIM_MIRRORS
+                : normType === 'rophim'
+                  ? ROPHIM_MIRRORS
+                  : []
+
       try {
-        const res = await fetch(probeUrl, {
-          signal: controller.signal,
-          redirect: 'follow',
-          headers: { 'User-Agent': UA },
-        })
-        const finalOrigin = new URL(res.url).origin + '/'
         const origOrigin = new URL(target).origin + '/'
-        const redirected = finalOrigin.toLowerCase() !== origOrigin.toLowerCase()
-        const text = await res.text()
-        const hasValidContent =
-          res.ok &&
-          text.length > 200 &&
-          (type === 'phimapi' || type === 'kkphim' || type === 'vsmov' || type === 'nguonc' || type === 'rophim'
-            ? text.includes('"items"') || text.includes('"slug"') || text.includes('"result"')
-            : text.includes('/phim/') || text.includes('og:title') || text.includes('movie'))
+        const probe = await probeSourceWithMirrors(normType, [target, ...extraBackups, ...defaultMirrors])
+        const finalUrl = probe.activeDomain || origOrigin
         return new Response(
           JSON.stringify({
-            ok: hasValidContent,
-            status: res.status,
+            ok: probe.ok,
+            status: probe.ok ? 200 : 502,
             originalUrl: origOrigin,
-            finalUrl: finalOrigin,
-            redirected,
+            finalUrl,
+            redirected: probe.redirected,
+            count: probe.count,
           }),
           {
             headers: {
@@ -1308,8 +1625,6 @@ export default {
             },
           }
         )
-      } finally {
-        clearTimeout(timer)
       }
     }
 

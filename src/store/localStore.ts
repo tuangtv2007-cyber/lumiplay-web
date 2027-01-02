@@ -17,8 +17,11 @@ export const DEFAULT_SOURCES: ApiSourceConfig[] = [
     id: 'vsmov',
     name: 'VSMOV (Chính)',
     url: 'https://vsmov.com/',
-    backupUrls: ['https://phimapi.com/'],
-    subSources: [{ id: 'sub_vsmov_1', name: 'PhimAPI (Dự phòng)', url: 'https://phimapi.com/' }],
+    backupUrls: ['https://vsmov.me/', 'https://phimapi.com/'],
+    subSources: [
+      { id: 'sub_vsmov_me', name: 'VSMOV Me', url: 'https://vsmov.me/' },
+      { id: 'sub_vsmov_1', name: 'PhimAPI (Dự phòng)', url: 'https://phimapi.com/' },
+    ],
     type: 'vsmov',
     enabled: true,
   },
@@ -44,8 +47,11 @@ export const DEFAULT_SOURCES: ApiSourceConfig[] = [
     id: 'motphim',
     name: 'MotPhim',
     url: 'https://motphimo.com/',
-    backupUrls: ['https://motchillna.net/'],
-    subSources: [{ id: 'sub_motphim_1', name: 'Motchill', url: 'https://motchillna.net/' }],
+    backupUrls: ['https://motchillna.net/', 'https://phimmoiv.com/'],
+    subSources: [
+      { id: 'sub_motphim_1', name: 'Motchill', url: 'https://motchillna.net/' },
+      { id: 'sub_motphim_2', name: 'PhimMoiV', url: 'https://phimmoiv.com/' },
+    ],
     type: 'motphim',
     enabled: true,
   },
@@ -88,7 +94,8 @@ function hostLabel(url: string): string {
 
 export function withDefaultBackupUrls(list: ApiSourceConfig[]): ApiSourceConfig[] {
   return list.map((s) => {
-    const def = DEFAULT_SOURCES.find((d) => d.id === s.id || d.type === s.type)
+    // Only match built-in root sources by exact id (never attach N1 default subSources to custom_* sources!)
+    const def = DEFAULT_SOURCES.find((d) => d.id === s.id)
     let subSources = Array.isArray(s.subSources) ? s.subSources : undefined
     if (!subSources) {
       if (Array.isArray(s.backupUrls) && s.backupUrls.length > 0) {
@@ -102,6 +109,13 @@ export function withDefaultBackupUrls(list: ApiSourceConfig[]): ApiSourceConfig[
         })
       } else {
         subSources = def?.subSources ? def.subSources.map((x) => ({ ...x })) : []
+      }
+    } else if (def?.subSources?.length) {
+      // Auto-enrich built-in N1 (vsmov.me) & N4 (phimmoiv.com) mirrors if missing from older saved configs
+      const existingUrls = new Set(subSources.map((x) => x.url.replace(/\/+$/, '').toLowerCase()))
+      const extras = def.subSources.filter((ds) => !existingUrls.has(ds.url.replace(/\/+$/, '').toLowerCase()))
+      if (extras.length > 0 && subSources.length === 1) {
+        subSources = [...subSources, ...extras.map((x) => ({ ...x }))]
       }
     }
     const backupUrls = subSources.map((x) => x.url).filter(Boolean)
@@ -158,6 +172,11 @@ export function saveWatchProgress(item: WatchHistoryItem) {
   list.unshift(item)
   localStorage.setItem(KEY_HISTORY, JSON.stringify(list.slice(0, 60)))
   pushCloudHistory([item])
+}
+
+export function removeHistoryItem(slug: string) {
+  const list = loadHistory().filter((h) => h.slug !== slug)
+  localStorage.setItem(KEY_HISTORY, JSON.stringify(list))
 }
 
 export function clearHistory() {

@@ -10,6 +10,7 @@ import {
   RotateCcw,
   RotateCw,
   Settings,
+  SkipForward,
   Subtitles,
   Volume2,
   VolumeX,
@@ -119,6 +120,7 @@ export function PlayerModal({
   const hlsRef = useRef<Hls | null>(null)
   const lastSavedSecRef = useRef<number>(-1)
   const hideTimerRef = useRef<number | null>(null)
+  const lastTapRef = useRef<{ time: number; side: 'left' | 'right' } | null>(null)
   const [activeSource, setActiveSource] = useState(movie.source)
   const [activeServers, setActiveServers] = useState<EpisodeServer[]>(servers)
   const [serverIdx, setServerIdx] = useState(initialServerIndex)
@@ -374,31 +376,62 @@ export function PlayerModal({
     }
   }, [currentEp?.slug, currentEp?.linkM3u8, currentEp?.linkEmbed, serverIdx, activeSource, activeServers, retryNonce])
 
-  // Keyboard shortcuts for PC
+  // Keyboard shortcuts for PC (Space/K Play, ←/J -10s, →/L +10s, ↑/↓ Volume, M Mute, F Fullscreen, N Next Ep)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const tag = (document.activeElement?.tagName || '').toUpperCase()
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
       const v = videoRef.current
       if (!v) return
-      if (e.code === 'Space') {
+      if (e.code === 'Space' || e.code === 'KeyK') {
         e.preventDefault()
-        if (v.paused) v.play()
-        else v.pause()
-      } else if (e.code === 'ArrowRight') {
+        if (v.paused) {
+          v.play().catch(() => {})
+          showToast('▶ Tiếp tục phát')
+        } else {
+          v.pause()
+          showToast('⏸ Tạm dừng')
+        }
+      } else if (e.code === 'ArrowRight' || e.code === 'KeyL') {
+        e.preventDefault()
         v.currentTime = Math.min(v.duration || 0, v.currentTime + 10)
-      } else if (e.code === 'ArrowLeft') {
+        showToast('⏩ +10 giây')
+      } else if (e.code === 'ArrowLeft' || e.code === 'KeyJ') {
+        e.preventDefault()
         v.currentTime = Math.max(0, v.currentTime - 10)
+        showToast('⏪ -10 giây')
+      } else if (e.code === 'ArrowUp') {
+        e.preventDefault()
+        const nextV = Math.min(1, Math.round((v.volume + 0.1) * 100) / 100)
+        v.volume = nextV
+        v.muted = false
+        setVolume(nextV)
+        setMuted(false)
+        showToast(`🔊 Âm lượng ${Math.round(nextV * 100)}%`)
+      } else if (e.code === 'ArrowDown') {
+        e.preventDefault()
+        const nextV = Math.max(0, Math.round((v.volume - 0.1) * 100) / 100)
+        v.volume = nextV
+        v.muted = nextV === 0
+        setVolume(nextV)
+        setMuted(nextV === 0)
+        showToast(`🔉 Âm lượng ${Math.round(nextV * 100)}%`)
       } else if (e.code === 'KeyF') {
         toggleFullscreen()
       } else if (e.code === 'KeyM') {
         v.muted = !v.muted
         setMuted(v.muted)
+        showToast(v.muted ? '🔇 Đã tắt tiếng' : '🔊 Đã bật tiếng')
+      } else if (e.code === 'KeyN' && epIdx + 1 < episodes.length) {
+        setEpIdx((i) => i + 1)
+        showToast(`⏭ Chuyển sang Tập ${episodes[epIdx + 1]?.name || ''}`)
       } else if (e.code === 'Escape' && !document.fullscreenElement) {
         onClose()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, epIdx, episodes])
 
   // Auto-next countdown
   useEffect(() => {
@@ -501,7 +534,28 @@ export function PlayerModal({
         <video
         ref={videoRef}
         playsInline
-        onClick={togglePlay}
+        onClick={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect()
+          const relX = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5
+          const side: 'left' | 'right' | null = relX < 0.35 ? 'left' : relX > 0.65 ? 'right' : null
+          const now = Date.now()
+          if (side && lastTapRef.current && lastTapRef.current.side === side && now - lastTapRef.current.time < 320) {
+            lastTapRef.current = null
+            const v = videoRef.current
+            if (v) {
+              if (side === 'left') {
+                v.currentTime = Math.max(0, v.currentTime - 10)
+                showToast('⏪ -10 giây')
+              } else {
+                v.currentTime = Math.min(v.duration || 0, v.currentTime + 10)
+                showToast('⏩ +10 giây')
+              }
+            }
+            return
+          }
+          if (side) lastTapRef.current = { time: now, side }
+          togglePlay()
+        }}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onTimeUpdate={(e) => {
@@ -573,7 +627,25 @@ export function PlayerModal({
 
       {error && (
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/85 p-6 text-center">
-          <p className="max-w-md text-sm text-red-400">{error}</p>
+          <p className="max-w-md text-sm font-semibold text-red-400">{error}</p>
+          {sourceList.filter((s) => s.id !== activeSource).length > 0 && (
+            <div className="mt-4 space-y-2">
+              <p className="text-xs text-white/65">Đổi nhanh sang nguồn khác (giữ nguyên tập đang xem):</p>
+              <div className="flex flex-wrap justify-center gap-2">
+                {sourceList
+                  .filter((s) => s.id !== activeSource)
+                  .map((s) => (
+                    <button
+                      key={s.id}
+                      onClick={() => handleQuickSwitchSource(s.id, s.svs)}
+                      className="rounded-xl bg-[#F5C451] px-4 py-2 text-xs font-extrabold text-[#0A0A14] shadow transition hover:brightness-110 active:scale-95"
+                    >
+                      Xem trên {s.label}
+                    </button>
+                  ))}
+              </div>
+            </div>
+          )}
           <div className="mt-4 flex items-center gap-3">
             <button
               onClick={() => {
@@ -582,13 +654,13 @@ export function PlayerModal({
                 setLoading(true)
                 setRetryNonce((n) => n + 1)
               }}
-              className="rounded-xl bg-[#F5C451] px-5 py-2 text-sm font-bold text-[#0A0A14]"
+              className="rounded-xl bg-white/15 px-5 py-2 text-xs font-bold text-white hover:bg-white/25"
             >
-              Thử lại
+              Thử lại nguồn này
             </button>
             <button
               onClick={onClose}
-              className="rounded-xl bg-white/10 px-5 py-2 text-sm font-semibold text-white hover:bg-white/20"
+              className="rounded-xl bg-white/10 px-5 py-2 text-xs font-semibold text-white/80 hover:bg-white/20"
             >
               Quay lại
             </button>
@@ -754,6 +826,20 @@ export function PlayerModal({
               </div>
 
               <div className="flex items-center gap-1.5">
+                {epIdx + 1 < episodes.length && (
+                  <button
+                    onClick={() => {
+                      setNextCountdown(null)
+                      setEpIdx(epIdx + 1)
+                      showToast(`⏭ Tập ${episodes[epIdx + 1]?.name || ''}`)
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-bold text-[#F5C451] transition hover:bg-[#F5C451] hover:text-[#0A0A14]"
+                    title="Chuyển tập tiếp theo (Phím N)"
+                  >
+                    <SkipForward size={15} />
+                    <span className="hidden sm:inline">Tập tiếp</span>
+                  </button>
+                )}
                 {episodes.length > 1 && (
                   <button
                     onClick={() => {

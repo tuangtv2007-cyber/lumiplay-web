@@ -78,7 +78,7 @@ async function fetchText(url: string, referer = '', timeoutMs = 10000): Promise<
   return res.text()
 }
 
-const BLOCKED_IMG_HOSTS = /vsmov\.(?:com|me)|phimimg\.com|motphimo\.com|motchillna\.net|cobephim\.skin|static\.clubc\.org|icdn\.darkbytes\.xyz|cdn\.phimsrv\.com|rophimz\.org\.vc|phim\.nguonc\.com/i
+const BLOCKED_IMG_HOSTS = /vsmov\.(?:com|me)|phimimg\.com|motphimo\.com|motchillna\.net|phimmoiv\.com|cobephim\.skin|static\.clubc\.org|icdn\.darkbytes\.xyz|cdn\.phimsrv\.com|rophimz\.org\.vc|phim\.nguonc\.com/i
 const VSMOV_TMDB_IMG_RX =
   /vsmov\.(?:com|me)\/storage\/images\/(?:[^/]+\/)?(?:(?:poster|thumb)_)?([A-Za-z0-9]{27}\.(?:jpe?g|png|webp))/i
 
@@ -433,7 +433,52 @@ export async function getCombinedBrowsePaged(opts: {
     }
   }
 
-  return getVsmovListPaged(cat || 'phim-moi-cap-nhat', page)
+  // Unfiltered Browse tabs (Tất cả, Thịnh hành, Phim lẻ, Phim bộ, Hoạt hình): blend & deduplicate across N1 + N2 + N3 (+ N7/N5 on page 1) so fresh movies from ALL active sources appear!
+  const targetCat = cat || 'phim-moi-cap-nhat'
+  const paPath =
+    targetCat === 'phim-bo'
+      ? '/v1/api/danh-sach/phim-bo'
+      : targetCat === 'phim-le'
+        ? '/v1/api/danh-sach/phim-le'
+        : targetCat === 'hoat-hinh'
+          ? '/v1/api/danh-sach/hoat-hinh'
+          : '/danh-sach/phim-moi-cap-nhat'
+  const ncPath =
+    targetCat === 'phim-bo'
+      ? '/api/films/danh-sach/phim-bo'
+      : targetCat === 'phim-le'
+        ? '/api/films/danh-sach/phim-le'
+        : targetCat === 'hoat-hinh'
+          ? '/api/films/the-loai/hoat-hinh'
+          : targetCat === 'thinh-hanh'
+            ? '/api/films/danh-sach/phim-dang-chieu'
+            : '/api/films/phim-moi-cap-nhat'
+
+  const [vsRes, paRes, ncRes, rpItems, cbItems] = await Promise.all([
+    targetCat === 'hoat-hinh'
+      ? getVsmovCategoryPaged('hoat-hinh', page).catch(() => ({ items: [] as MovieItem[], totalPages: 0 }))
+      : getVsmovListPaged(targetCat, page).catch(() => ({ items: [] as MovieItem[], totalPages: 0 })),
+    fetchPhimApiV1Paged(paPath, page, 24).catch(() => ({ items: [] as MovieItem[], totalPages: 0 })),
+    fetchNguoncPaged(ncPath, page).catch(() => ({ items: [] as MovieItem[], totalPages: 0 })),
+    page === 1 && (targetCat === 'phim-moi-cap-nhat' || targetCat === 'thinh-hanh')
+      ? getRophimLatest().catch(() => [] as MovieItem[])
+      : Promise.resolve([] as MovieItem[]),
+    page === 1 && (targetCat === 'phim-moi-cap-nhat' || targetCat === 'thinh-hanh')
+      ? getCobephimLatest().catch(() => [] as MovieItem[])
+      : Promise.resolve([] as MovieItem[]),
+  ])
+
+  const pools = [paRes.items, vsRes.items, ncRes.items, rpItems, cbItems].filter((p) => p.length > 0)
+  const interleaved: MovieItem[] = []
+  const maxLen = Math.max(...pools.map((p) => p.length), 0)
+  for (let i = 0; i < maxLen; i++) {
+    for (const p of pools) {
+      if (p[i]) interleaved.push(p[i])
+    }
+  }
+  const merged = dedupeMovies(interleaved)
+  const totalPages = Math.max(paRes.totalPages, vsRes.totalPages, ncRes.totalPages, merged.length > 0 ? 1 : 0)
+  return { items: merged, totalPages }
 }
 
 export async function searchVsmov(keyword: string): Promise<MovieItem[]> {
@@ -714,7 +759,7 @@ function parseMotphimCards(html: string, base: string, limit = 16): MovieItem[] 
   return out
 }
 
-const MOTPHIM_MIRRORS = ['https://motphimo.com', 'https://motchillna.net']
+const MOTPHIM_MIRRORS = ['https://motphimo.com', 'https://motchillna.net', 'https://phimmoiv.com']
 
 async function fetchMotphimWithMirror(path: string, timeoutMs = 5000): Promise<{ html: string; base: string }> {
   const primary = getSourceBase('motphim')
@@ -1210,6 +1255,49 @@ export async function getCatalogStats(forceFresh = false): Promise<CatalogStats>
     if (raw) cached = { ...cached, ...JSON.parse(raw) }
   } catch {
     // ignore
+  }
+
+  // Primary: Unified Cloudflare Edge /api/catalog-health (coalesced, 60s cached, subSources failover, zero 429 false-reds!)
+  try {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 9000)
+    const res = await fetch(`/api/catalog-health${forceFresh ? '?refresh=1' : ''}`, { signal: controller.signal })
+    clearTimeout(timer)
+    if (res.ok) {
+      const edge = (await res.json()) as CatalogStats
+      if (Array.isArray(edge?.perSource) && edge.perSource.length > 0) {
+        const adjusted = edge.perSource.map((s) => {
+          const localEnabled = isSourceEnabled(s.id as MovieItem['source'])
+          if (s.count > 0) cached[s.code] = s.count
+          return {
+            ...s,
+            enabled: localEnabled,
+            count: localEnabled ? s.count || cached[s.code] || 0 : 0,
+          }
+        })
+        try {
+          localStorage.setItem(CACHE_KEY, JSON.stringify(cached))
+        } catch {
+          // ignore
+        }
+        const activeItems = adjusted.filter((s) => s.enabled && (s.online || s.count > 0))
+        const counts = activeItems.map((s) => s.count).filter((c) => c > 0)
+        const maxC = counts.length > 0 ? Math.max(...counts) : 0
+        const sumOthers = counts.reduce((acc, c) => acc + c, 0) - maxC
+        const totalMovies = maxC > 0 ? maxC + Math.round(sumOthers * 0.12) : 0
+        const activeSources = adjusted.filter((s) => s.enabled && s.online).length
+        const totalEnabledSources = adjusted.filter((s) => s.enabled).length
+        return {
+          totalMovies,
+          activeSources,
+          totalEnabledSources,
+          perSource: adjusted,
+          syncedAt: edge.syncedAt,
+        }
+      }
+    }
+  } catch {
+    // Fallback to client-side probe in local dev
   }
 
   const defs: { code: string; type: MovieItem['source'] }[] = [

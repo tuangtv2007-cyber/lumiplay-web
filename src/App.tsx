@@ -13,6 +13,7 @@ import {
   Smartphone,
   Trash2,
   Tv,
+  X,
 } from 'lucide-react'
 import {
   type CatalogStats,
@@ -56,6 +57,7 @@ import {
   loadHistory,
   loadSources,
   mergeCloudDataIntoLocal,
+  removeHistoryItem,
   saveSources,
   withDefaultBackupUrls,
 } from './store/localStore'
@@ -389,6 +391,20 @@ export function App() {
   const [, setLibRefresh] = useState(0)
   const [historyFilter, setHistoryFilter] = useState('')
   const [sources, setSources] = useState<ApiSourceConfig[]>(() => loadSources())
+  const hasCloudSourcesRef = useRef(false)
+  const [headerSearchFocused, setHeaderSearchFocused] = useState(false)
+  const headerSearchBoxRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!headerSearchFocused) return
+    const onDown = (e: MouseEvent) => {
+      if (headerSearchBoxRef.current && !headerSearchBoxRef.current.contains(e.target as Node)) {
+        setHeaderSearchFocused(false)
+      }
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [headerSearchFocused])
 
   // Auto-sync user session, cloud history/favorites & Admin sources on startup
   useEffect(() => {
@@ -404,6 +420,7 @@ export function App() {
     })
     fetchCloudAdminSources().then((remote) => {
       if (remote && remote.length > 0) {
+        hasCloudSourcesRef.current = true
         // Always ensure built-in N7 (RoPhim) & default backupUrls are preserved even if cloud Admin config was saved earlier
         const merged = [...remote]
         if (!merged.some((s) => s.type === 'rophim' || s.id === 'rophim')) {
@@ -419,7 +436,7 @@ export function App() {
   const downloadMenuRef = useRef<HTMLDivElement>(null)
   const [showTvGuide, setShowTvGuide] = useState(false)
   const [copiedTvCode, setCopiedTvCode] = useState(false)
-  const TV_DOWNLOADER_CODE = 'tinyurl.com/23uyocd8'
+  const TV_DOWNLOADER_CODE = 'tinyurl.com/23j9rwzf'
 
   // Close download dropdown when clicking outside or pressing Escape
   useEffect(() => {
@@ -484,11 +501,14 @@ export function App() {
       })
       .catch(() => {})
 
+    // Only use static /sources.json as fallback when D1 Admin config is empty (never overwrite Admin D1 edits!)
     fetch(`/sources.json?t=${Math.floor(Date.now() / 60000)}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((cfg) => {
+        if (hasCloudSourcesRef.current) return
         if (!cfg?.sources || !Array.isArray(cfg.sources)) return
         setSources((prev) => {
+          if (hasCloudSourcesRef.current) return prev
           let changed = false
           const next = prev.map((s) => {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -547,9 +567,15 @@ export function App() {
     src: ApiSourceConfig
   ): Promise<{ ok: boolean; finalUrl?: string; redirected?: boolean }> => {
     try {
-      const res = await fetch(
-        `/api/detect-domain?url=${encodeURIComponent(src.url)}&type=${encodeURIComponent(src.type)}`
-      )
+      const backups = [
+        ...(src.subSources || []).map((x) => x.url),
+        ...(src.backupUrls || []),
+      ]
+        .filter(Boolean)
+        .join(',')
+      const qs = new URLSearchParams({ url: src.url, type: src.type })
+      if (backups) qs.set('backups', backups)
+      const res = await fetch(`/api/detect-domain?${qs.toString()}`)
       if (!res.ok) return { ok: false }
       const data = (await res.json()) as {
         ok?: boolean
@@ -615,10 +641,9 @@ export function App() {
     localStorage.setItem('lumiplay_last_sync_ts', String(Date.now()))
     localStorage.setItem('lumiplay_last_sync_day', new Date().toDateString())
 
-    setForceFreshFetch(true)
+    // Refresh coalesced Edge catalog health & rotate Home recommendations WITHOUT nocache=1 33-request stampede!
     setSyncNonce((n) => n + 1)
     await refreshCatalogStats(true)
-    setTimeout(() => setForceFreshFetch(false), 8000)
 
     const okCount = Object.values(nextStatus).filter((v) => v === true).length
     const enabledCount = checkedSources.filter((s) => s.enabled).length
@@ -635,18 +660,29 @@ export function App() {
     isSyncingRef.current = false
   }
 
-  // Auto-sync on startup (if > 60 min or new day), every 60 minutes, and on login
+  // Auto-sync on startup (if > 60 min or new day), every 60 minutes, on tab visibility return (>15 min), and on login
   useEffect(() => {
-    const lastTs = Number(localStorage.getItem('lumiplay_last_sync_ts') || '0')
-    const lastDay = localStorage.getItem('lumiplay_last_sync_day') || ''
-    const isStale = Date.now() - lastTs > 60 * 60 * 1000 || lastDay !== new Date().toDateString()
-    if (isStale) {
-      syncAllSources(true)
+    const checkAndSyncIfStale = (thresholdMs: number) => {
+      const lastTs = Number(localStorage.getItem('lumiplay_last_sync_ts') || '0')
+      const lastDay = localStorage.getItem('lumiplay_last_sync_day') || ''
+      if (Date.now() - lastTs > thresholdMs || lastDay !== new Date().toDateString()) {
+        syncAllSources(true)
+      }
     }
+    checkAndSyncIfStale(60 * 60 * 1000)
     const hourlyTimer = setInterval(() => {
       syncAllSources(true)
     }, 60 * 60 * 1000)
-    return () => clearInterval(hourlyTimer)
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        checkAndSyncIfStale(15 * 60 * 1000)
+      }
+    }
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      clearInterval(hourlyTimer)
+      document.removeEventListener('visibilitychange', onVis)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -1013,24 +1049,114 @@ export function App() {
             </div>
           </button>
 
-          {/* Inline Search Bar (Desktop) */}
-          <div className="relative hidden max-w-sm flex-1 md:block">
-            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/45" />
+          {/* Inline Search Bar with Instant Live Preview Dropdown (Desktop/Tablet) */}
+          <div ref={headerSearchBoxRef} className="relative hidden max-w-sm flex-1 md:block">
+            <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/45" />
             <input
               value={query}
-              onFocus={() => {
-                if (tab !== 'search') goTab('search')
-              }}
+              onFocus={() => setHeaderSearchFocused(true)}
               onChange={(e) => {
                 const val = e.target.value
                 setQuery(val)
-                if (tab !== 'search') setTab('search')
-                const nextUrl = val.trim() ? `/tim-kiem?q=${encodeURIComponent(val.trim())}` : '/tim-kiem'
-                window.history.replaceState({}, '', nextUrl)
+                setHeaderSearchFocused(true)
+                if (tab === 'search') {
+                  const nextUrl = val.trim() ? `/tim-kiem?q=${encodeURIComponent(val.trim())}` : '/tim-kiem'
+                  window.history.replaceState({}, '', nextUrl)
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && query.trim()) {
+                  setHeaderSearchFocused(false)
+                  setSelectedMovie(null)
+                  setTab('search')
+                  navigateUrl(`/tim-kiem?q=${encodeURIComponent(query.trim())}`)
+                } else if (e.key === 'Escape') {
+                  setHeaderSearchFocused(false)
+                }
               }}
               placeholder="Tìm kiếm phim, diễn viên..."
-              className="w-full rounded-xl border border-white/10 bg-white/[0.06] py-2 pl-10 pr-4 text-xs text-white placeholder:text-white/45 transition focus:border-[#F5C451]/70 focus:bg-[#121626] focus:outline-none"
+              className="w-full rounded-xl border border-white/10 bg-white/[0.06] py-2 pl-10 pr-8 text-xs text-white placeholder:text-white/45 transition focus:border-[#F5C451]/70 focus:bg-[#121626] focus:outline-none"
             />
+            {query && (
+              <button
+                type="button"
+                aria-label="Xóa từ khóa"
+                onClick={() => {
+                  setQuery('')
+                  if (tab === 'search') window.history.replaceState({}, '', '/tim-kiem')
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-white/45 transition hover:bg-white/10 hover:text-white"
+              >
+                <X size={13} />
+              </button>
+            )}
+
+            {/* Instant Live Search Suggestions Dropdown (does not hijack current screen!) */}
+            {headerSearchFocused && query.trim().length >= 2 && tab !== 'search' && (
+              <div className="animate-pop-in absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden rounded-2xl border border-white/15 bg-[#141826]/98 shadow-2xl backdrop-blur-xl">
+                {searching ? (
+                  <div className="flex items-center gap-2.5 px-4 py-3.5 text-xs text-white/60">
+                    <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#F5C451] border-t-transparent" />
+                    <span>Đang tìm &ldquo;{query.trim()}&rdquo; trên 7 nguồn...</span>
+                  </div>
+                ) : searchResults.length === 0 ? (
+                  <div className="px-4 py-3.5 text-xs text-white/55">
+                    Chưa thấy phim khớp với &ldquo;{query.trim()}&rdquo;
+                  </div>
+                ) : (
+                  <>
+                    <div className="max-h-80 divide-y divide-white/[0.06] overflow-y-auto">
+                      {searchResults.slice(0, 6).map((m) => (
+                        <button
+                          key={m.source + m.slug}
+                          type="button"
+                          onClick={() => {
+                            setHeaderSearchFocused(false)
+                            openMovie(m)
+                          }}
+                          className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left transition hover:bg-white/[0.07]"
+                        >
+                          <img
+                            src={m.posterUrl || m.thumbUrl || '/icon-512.png'}
+                            alt={m.name}
+                            onError={(e) => {
+                              e.currentTarget.src = '/icon-512.png'
+                            }}
+                            className="h-12 w-9 shrink-0 rounded-md bg-[#1C2136] object-cover"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-bold text-white">{m.name}</p>
+                            {m.originName && (
+                              <p className="truncate text-[11px] text-white/50">{m.originName}</p>
+                            )}
+                            <div className="mt-0.5 flex items-center gap-1.5 text-[10px] font-semibold">
+                              {m.year && <span className="text-white/60">{m.year}</span>}
+                              {(m.episodeCurrent || m.quality) && (
+                                <span className="rounded bg-[#F5C451]/15 px-1.5 py-0.5 text-[#F5C451]">
+                                  {formatEpisodeBadge(m.episodeCurrent) || m.quality}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHeaderSearchFocused(false)
+                        setSelectedMovie(null)
+                        setTab('search')
+                        navigateUrl(`/tim-kiem?q=${encodeURIComponent(query.trim())}`)
+                      }}
+                      className="block w-full border-t border-white/10 bg-[#0E121F] px-4 py-2.5 text-center text-xs font-extrabold text-[#F5C451] transition hover:bg-white/[0.06]"
+                    >
+                      Xem tất cả {searchResults.length} kết quả cho &ldquo;{query.trim()}&rdquo; →
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Live Total Movies Counter Pill + Clickable Real-Time Per-Source Breakdown */}
@@ -1386,6 +1512,102 @@ export function App() {
                 ))}
               </div>
             </section>
+
+            {/* "Xem Tiếp" (Continue Watching) Shelf on Home — Synced 1:1 with Android & TV! */}
+            {(() => {
+              const recentHistory = loadHistory().slice(0, 12)
+              if (recentHistory.length === 0) return null
+              return (
+                <section className="mx-auto max-w-[1440px] space-y-3 px-4 sm:px-6 lg:px-10">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <span className="h-5 w-1 rounded-full bg-[#F5C451]" />
+                      <h2 className="text-base font-bold tracking-tight text-white sm:text-lg">Xem Tiếp</h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => goTab('library')}
+                      className="text-xs font-semibold text-[#F5C451] transition hover:brightness-125"
+                    >
+                      Tủ phim ›
+                    </button>
+                  </div>
+                  <div className="no-scrollbar flex gap-3.5 overflow-x-auto pb-2 pt-1">
+                    {recentHistory.map((h) => {
+                      const pct =
+                        h.durationSec > 0
+                          ? Math.min(98, Math.max(4, Math.round((h.positionSec / h.durationSec) * 100)))
+                          : 15
+                      const remMin =
+                        h.durationSec > h.positionSec
+                          ? Math.max(1, Math.round((h.durationSec - h.positionSec) / 60))
+                          : 0
+                      return (
+                        <div
+                          key={h.slug}
+                          className="group relative w-56 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-[#141826] transition-all duration-200 hover:-translate-y-1 hover:border-[#F5C451]/70 sm:w-64"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openMovie({
+                                name: h.name,
+                                originName: h.originName,
+                                slug: h.slug,
+                                posterUrl: h.posterUrl,
+                                thumbUrl: h.posterUrl,
+                                source: h.source,
+                              })
+                            }
+                            className="flex w-full items-center gap-3 p-2.5 text-left"
+                          >
+                            <div className="relative h-20 w-14 shrink-0 overflow-hidden rounded-lg bg-[#1C2136]">
+                              <img
+                                src={h.posterUrl || '/icon-512.png'}
+                                alt={h.name}
+                                onError={(e) => {
+                                  e.currentTarget.src = '/icon-512.png'
+                                }}
+                                className="h-full w-full object-cover"
+                              />
+                              <div className="absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition group-hover:opacity-100">
+                                <Play size={16} fill="#F5C451" className="text-[#F5C451]" />
+                              </div>
+                            </div>
+                            <div className="min-w-0 flex-1 pr-4">
+                              <p className="line-clamp-1 text-xs font-extrabold text-white group-hover:text-[#F5C451]">
+                                {h.name}
+                              </p>
+                              <p className="mt-0.5 text-[11px] font-semibold text-[#F5C451]">
+                                {formatEpisodeBadge(h.episodeName) || 'Đang xem'}
+                              </p>
+                              {remMin > 0 && (
+                                <p className="mt-0.5 text-[10px] text-white/45">Còn {remMin} phút</p>
+                              )}
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            title="Xóa khỏi Xem Tiếp"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              removeHistoryItem(h.slug)
+                              setLibRefresh((n) => n + 1)
+                            }}
+                            className="absolute right-2 top-2 rounded-full bg-black/50 p-1 text-white/50 opacity-0 transition hover:bg-red-500/25 hover:text-red-300 group-hover:opacity-100"
+                          >
+                            <X size={12} />
+                          </button>
+                          <div className="h-1 w-full bg-white/10">
+                            <div className="h-full bg-[#F5C451]" style={{ width: `${pct}%` }} />
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </section>
+              )
+            })()}
 
             {/* Horizontal Cinema Carousels */}
             {homeLoading ? (

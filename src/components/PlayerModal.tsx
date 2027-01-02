@@ -131,6 +131,8 @@ export function PlayerModal({
   const [retryNonce, setRetryNonce] = useState(0)
   const [volume, setVolume] = useState(1)
   const [loading, setLoading] = useState(true)
+  const [isBuffering, setIsBuffering] = useState(false)
+  const [seekingTargetSec, setSeekingTargetSec] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [fallbackEmbed, setFallbackEmbed] = useState<string | null>(null)
   const [hudToast, setHudToast] = useState<string | null>(null)
@@ -241,6 +243,8 @@ export function PlayerModal({
     let hls: Hls | null = null
     let cancelled = false
     setLoading(true)
+    setIsBuffering(false)
+    setSeekingTargetSec(null)
     setError(null)
     setFallbackEmbed(null)
     setNextCountdown(null)
@@ -417,11 +421,15 @@ export function PlayerModal({
         }
       } else if (e.code === 'ArrowRight' || e.code === 'KeyL') {
         e.preventDefault()
-        v.currentTime = Math.min(v.duration || 0, v.currentTime + 10)
+        const target = Math.min(v.duration || 0, v.currentTime + 10)
+        setSeekingTargetSec(target)
+        v.currentTime = target
         showToast('⏩ +10 giây')
       } else if (e.code === 'ArrowLeft' || e.code === 'KeyJ') {
         e.preventDefault()
-        v.currentTime = Math.max(0, v.currentTime - 10)
+        const target = Math.max(0, v.currentTime - 10)
+        setSeekingTargetSec(target)
+        v.currentTime = target
         showToast('⏪ -10 giây')
       } else if (e.code === 'ArrowUp') {
         e.preventDefault()
@@ -572,10 +580,14 @@ export function PlayerModal({
             const v = videoRef.current
             if (v) {
               if (side === 'left') {
-                v.currentTime = Math.max(0, v.currentTime - 10)
+                const target = Math.max(0, v.currentTime - 10)
+                setSeekingTargetSec(target)
+                v.currentTime = target
                 showToast('⏪ -10 giây')
               } else {
-                v.currentTime = Math.min(v.duration || 0, v.currentTime + 10)
+                const target = Math.min(v.duration || 0, v.currentTime + 10)
+                setSeekingTargetSec(target)
+                v.currentTime = target
                 showToast('⏩ +10 giây')
               }
             }
@@ -586,6 +598,23 @@ export function PlayerModal({
         }}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
+        onWaiting={() => setIsBuffering(true)}
+        onSeeking={() => {
+          setIsBuffering(true)
+          if (videoRef.current) setSeekingTargetSec(videoRef.current.currentTime)
+        }}
+        onSeeked={() => {
+          setIsBuffering(false)
+          setSeekingTargetSec(null)
+        }}
+        onPlaying={() => {
+          setIsBuffering(false)
+          setSeekingTargetSec(null)
+        }}
+        onCanPlay={() => {
+          setIsBuffering(false)
+          setSeekingTargetSec(null)
+        }}
         onTimeUpdate={(e) => {
           const v = e.currentTarget
           setCurrentTime(v.currentTime)
@@ -650,6 +679,18 @@ export function PlayerModal({
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60">
           <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#F5C451] border-t-transparent" />
           <p className="mt-3 text-sm text-white/80">Đang tải luồng phát...</p>
+        </div>
+      )}
+
+      {/* BapPhim-style Sleek Centered Seeking / Buffering Pill ("Đang tải khúc 1:40:32...") */}
+      {!loading && !error && !fallbackEmbed && (isBuffering || seekingTargetSec !== null) && (
+        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
+          <div className="animate-pop-in flex items-center gap-2.5 rounded-full bg-[#0D1322]/85 px-4 py-2 text-xs font-semibold text-white shadow-[0_10px_30px_rgba(0,0,0,0.65)] ring-1 ring-white/20 backdrop-blur-md sm:text-sm">
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/25 border-t-[#38BDF8]" />
+            <span className="tabular-nums">
+              Đang tải khúc {fmtTime(seekingTargetSec ?? scrubTime ?? currentTime)}...
+            </span>
+          </div>
         </div>
       )}
 
@@ -765,7 +806,11 @@ export function PlayerModal({
           <div className="pointer-events-auto flex items-center justify-center gap-8">
             <button
               onClick={() => {
-                if (videoRef.current) videoRef.current.currentTime = Math.max(0, videoRef.current.currentTime - 10)
+                if (videoRef.current) {
+                  const target = Math.max(0, videoRef.current.currentTime - 10)
+                  setSeekingTargetSec(target)
+                  videoRef.current.currentTime = target
+                }
               }}
               className="flex h-12 w-12 items-center justify-center rounded-full bg-black/55 text-white hover:bg-white/20"
             >
@@ -779,8 +824,11 @@ export function PlayerModal({
             </button>
             <button
               onClick={() => {
-                if (videoRef.current)
-                  videoRef.current.currentTime = Math.min(duration, videoRef.current.currentTime + 10)
+                if (videoRef.current) {
+                  const target = Math.min(duration, videoRef.current.currentTime + 10)
+                  setSeekingTargetSec(target)
+                  videoRef.current.currentTime = target
+                }
               }}
               className="flex h-12 w-12 items-center justify-center rounded-full bg-black/55 text-white hover:bg-white/20"
             >
@@ -800,6 +848,7 @@ export function PlayerModal({
                 onChange={(e) => setScrubTime(Number(e.target.value))}
                 onMouseUp={() => {
                   if (scrubTime !== null && videoRef.current) {
+                    setSeekingTargetSec(scrubTime)
                     videoRef.current.currentTime = scrubTime
                     setCurrentTime(scrubTime)
                   }
@@ -807,6 +856,7 @@ export function PlayerModal({
                 }}
                 onTouchEnd={() => {
                   if (scrubTime !== null && videoRef.current) {
+                    setSeekingTargetSec(scrubTime)
                     videoRef.current.currentTime = scrubTime
                     setCurrentTime(scrubTime)
                   }

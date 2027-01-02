@@ -187,6 +187,7 @@ export function clearHistory() {
 }
 
 export function loadFavorites(): MovieItem[] {
+  if (!getAuthToken()) return []
   try {
     const raw = localStorage.getItem(KEY_FAVS)
     return raw ? (JSON.parse(raw) as MovieItem[]) : []
@@ -196,10 +197,12 @@ export function loadFavorites(): MovieItem[] {
 }
 
 export function isFavorite(slug: string): boolean {
+  if (!getAuthToken()) return false
   return loadFavorites().some((f) => f.slug === slug)
 }
 
 export function toggleFavorite(movie: MovieItem): boolean {
+  if (!getAuthToken()) return false
   const list = loadFavorites()
   const exists = list.some((f) => f.slug === movie.slug)
   const next = exists ? list.filter((f) => f.slug !== movie.slug) : [movie, ...list]

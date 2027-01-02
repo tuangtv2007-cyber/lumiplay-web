@@ -26,4 +26,4 @@ description: Core architectural constraints for lumiplay-web (Cloudflare Worker 
 - Do not auto-switch the user's selected source on a short watchdog timer; stay on the user's chosen source unless they switch manually.
 
 ## 4. Strict 3-Platform Sync
-- Keep all features, source codes (`N1–N7`), admin-only source management, guest-first watch history/favorites persistence, clean actor-free Detail layout (`Phim Liên Quan`), and `TV_DOWNLOADER_CODE` synced 1:1 with `vsmov-android-tv`.
+- Keep all features, source codes (`N1–N7`), admin-only source management, login-required Favorites (no local guest favorites), 5h guest watch history, clean actor-free Detail layout (`Phim Liên Quan`), and `TV_DOWNLOADER_CODE` synced 1:1 with `vsmov-android-tv`.

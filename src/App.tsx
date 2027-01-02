@@ -446,7 +446,7 @@ export function App() {
   const downloadMenuRef = useRef<HTMLDivElement>(null)
   const [showTvGuide, setShowTvGuide] = useState(false)
   const [copiedTvCode, setCopiedTvCode] = useState(false)
-  const TV_DOWNLOADER_CODE = 'tinyurl.com/2cqxlbps'
+  const TV_DOWNLOADER_CODE = 'tinyurl.com/2dyfcpk5'
 
   // Close download dropdown when clicking outside or pressing Escape
   useEffect(() => {
@@ -2313,14 +2313,23 @@ export function App() {
                         )}
                       </div>
 
-                      {/* Favorites Section */}
+                      {/* Favorites Section (Login Required) */}
                       <div className="space-y-3 pt-2">
                         <h2 className="flex items-center gap-2 text-base font-bold text-white sm:text-lg">
                           <Heart size={16} className="text-[#F5C451]" />
                           <span>Phim yêu thích</span>
-                          <span className="text-xs font-semibold text-white/45">({filteredFavs.length})</span>
+                          {authUser && (
+                            <span className="text-xs font-semibold text-white/45">({filteredFavs.length})</span>
+                          )}
                         </h2>
-                        {filteredFavs.length === 0 ? (
+                        {!authUser ? (
+                          <div className="rounded-xl border border-[#F5C451]/25 bg-[#141724]/80 px-4 py-6 text-center">
+                            <p className="text-xs font-bold text-white">Tính năng Phim yêu thích yêu cầu đăng nhập</p>
+                            <p className="mt-1 text-[11px] text-white/55">
+                              Đăng nhập tài khoản ở khung phía trên để lưu và đồng bộ danh sách Phim yêu thích trên Web, Điện thoại & Android TV.
+                            </p>
+                          </div>
+                        ) : filteredFavs.length === 0 ? (
                           <p className="rounded-xl border border-white/10 bg-[#141724]/60 px-4 py-6 text-center text-xs text-white/50">
                             {kw
                               ? `Không có phim yêu thích nào khớp với "${historyFilter}".`

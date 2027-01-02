@@ -41,6 +41,7 @@ export function clearAuthSession() {
   try {
     localStorage.removeItem(TOKEN_KEY)
     localStorage.removeItem(USER_KEY)
+    localStorage.removeItem('lumiplay_favorites')
   } catch {
     // ignore
   }

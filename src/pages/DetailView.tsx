@@ -10,6 +10,7 @@ import {
   searchPhimApi,
   searchVsmov,
 } from '../api/movieSources'
+import { getAuthToken } from '../api/authSync'
 import { isFavorite, loadHistory, toggleFavorite } from '../store/localStore'
 import { MovieCard } from '../components/MovieCard'
 import type { EpisodeServer, MovieDetail, MovieItem } from '../types/movie'
@@ -106,6 +107,7 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onPla
   const [loading, setLoading] = useState(true)
   const [matchingMore, setMatchingMore] = useState(false)
   const [fav, setFav] = useState(() => isFavorite(movie.slug))
+  const [favAuthNotice, setFavAuthNotice] = useState(false)
   const [copiedShare, setCopiedShare] = useState(false)
 
   // Sync activeSource if changed from parent (e.g. switched inside PlayerModal)
@@ -686,7 +688,14 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onPla
 
               <div className="flex items-center gap-5">
                 <button
-                  onClick={() => setFav(toggleFavorite({ ...movie, source: activeSource }))}
+                  onClick={() => {
+                    if (!getAuthToken()) {
+                      setFavAuthNotice(true)
+                      window.setTimeout(() => setFavAuthNotice(false), 3200)
+                      return
+                    }
+                    setFav(toggleFavorite({ ...movie, source: activeSource }))
+                  }}
                   className={`flex flex-col items-center gap-1 text-xs font-semibold transition active:scale-95 ${
                     fav ? 'text-red-400' : 'text-white/80 hover:text-white'
                   }`}
@@ -707,6 +716,11 @@ export function DetailView({ movie, onBack, onSelectMovie, onSourceChange, onPla
                   <span>{copiedShare ? 'Đã chép' : 'Chia sẻ'}</span>
                 </button>
               </div>
+              {favAuthNotice && (
+                <p className="w-full text-xs font-semibold text-[#F5C451]">
+                  Vui lòng đăng nhập tài khoản (nút Đăng nhập ở góc trên) để lưu phim yêu thích!
+                </p>
+              )}
             </div>
 
             {/* Multi-source switcher (strictly matched sources only!) */}

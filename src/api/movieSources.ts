@@ -78,7 +78,7 @@ async function fetchText(url: string, referer = '', timeoutMs = 10000): Promise<
   return res.text()
 }
 
-const BLOCKED_IMG_HOSTS = /vsmov\.(?:com|me)|phimimg\.com|motphimo\.com|motchillna\.net|phimmoiv\.com|cobephim\.skin|static\.clubc\.org|icdn\.darkbytes\.xyz|cdn\.phimsrv\.com|rophimz\.org\.vc|phim\.nguonc\.com/i
+const BLOCKED_IMG_HOSTS = /vsmov\.(?:com|me)|phimimg\.com|img\.phimapi\.com|motphim[a-z0-9]*\.com|motchill[a-z0-9]*\.[a-z]+|phimmoiv\.com|cobephim\.[a-z]+|static\.clubc\.org|icdn\.darkbytes\.xyz|cdn\.phimsrv\.com|rophim[a-z0-9]*\.[a-z.]+|(?:phim|img)\.nguonc\.com/i
 const VSMOV_TMDB_IMG_RX =
   /vsmov\.(?:com|me)\/storage\/images\/(?:[^/]+\/)?(?:(?:poster|thumb)_)?([A-Za-z0-9]{27}\.(?:jpe?g|png|webp))/i
 

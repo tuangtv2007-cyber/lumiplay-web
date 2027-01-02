@@ -436,7 +436,7 @@ export function App() {
   const downloadMenuRef = useRef<HTMLDivElement>(null)
   const [showTvGuide, setShowTvGuide] = useState(false)
   const [copiedTvCode, setCopiedTvCode] = useState(false)
-  const TV_DOWNLOADER_CODE = 'tinyurl.com/23j9rwzf'
+  const TV_DOWNLOADER_CODE = 'tinyurl.com/22my57uo'
 
   // Close download dropdown when clicking outside or pressing Escape
   useEffect(() => {
@@ -1093,7 +1093,7 @@ export function App() {
 
             {/* Instant Live Search Suggestions Dropdown (does not hijack current screen!) */}
             {headerSearchFocused && query.trim().length >= 2 && tab !== 'search' && (
-              <div className="animate-pop-in absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden rounded-2xl border border-white/15 bg-[#141826]/98 shadow-2xl backdrop-blur-xl">
+              <div className="animate-pop-in absolute left-0 top-full z-50 mt-2 w-80 overflow-hidden rounded-2xl border border-white/15 bg-[#141826]/98 shadow-2xl backdrop-blur-xl lg:w-96">
                 {searching ? (
                   <div className="flex items-center gap-2.5 px-4 py-3.5 text-xs text-white/60">
                     <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#F5C451] border-t-transparent" />

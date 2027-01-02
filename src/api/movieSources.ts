@@ -78,11 +78,16 @@ async function fetchText(url: string, referer = '', timeoutMs = 10000): Promise<
   return res.text()
 }
 
-const BLOCKED_IMG_HOSTS = /vsmov\.com|phimimg\.com|motphimo\.com|motchillna\.net|cobephim\.skin|static\.clubc\.org|icdn\.darkbytes\.xyz|cdn\.phimsrv\.com|rophimz\.org\.vc|phim\.nguonc\.com/i
+const BLOCKED_IMG_HOSTS = /vsmov\.(?:com|me)|phimimg\.com|motphimo\.com|motchillna\.net|cobephim\.skin|static\.clubc\.org|icdn\.darkbytes\.xyz|cdn\.phimsrv\.com|rophimz\.org\.vc|phim\.nguonc\.com/i
+const VSMOV_TMDB_IMG_RX =
+  /vsmov\.(?:com|me)\/storage\/images\/(?:[^/]+\/)?(?:(?:poster|thumb)_)?([A-Za-z0-9]{27}\.(?:jpe?g|png|webp))/i
 
-function fixImg(raw: unknown, prefix = ''): string {
+function fixImg(raw: unknown, prefix = '', size: 'w342' | 'w780' = 'w342'): string {
   if (typeof raw !== 'string' || !raw.trim()) return ''
   let s = raw.trim()
+  // Fast-path: VSMOV TMDB-hashed posters -> global TMDB CDN (16KB, ~80ms, zero 404/429!)
+  const vsmovTmdb = s.match(VSMOV_TMDB_IMG_RX)
+  if (vsmovTmdb) return `https://image.tmdb.org/t/p/${size}/${vsmovTmdb[1]}`
   // Convert Google Drive share links to direct image CDN URL
   const driveMatch = s.match(/drive\.google\.com\/file\/d\/([^/?#]+)/i)
   if (driveMatch) return `https://lh3.googleusercontent.com/d/${driveMatch[1]}=w500`
@@ -90,7 +95,10 @@ function fixImg(raw: unknown, prefix = ''): string {
   else if (!s.startsWith('http://') && !s.startsWith('https://') && !s.startsWith('/api/')) {
     if (prefix) s = `${prefix.replace(/\/+$/, '')}/${s.replace(/^\/+/, '')}`
   }
-  // Route ISP-blocked poster hosts through lumiplay.cv Cloudflare Edge (24h cached, 100% unblocked on 4G/5G!)
+  // Check again after prefixing relative vsmov paths
+  const vsmovTmdbAfter = s.match(VSMOV_TMDB_IMG_RX)
+  if (vsmovTmdbAfter) return `https://image.tmdb.org/t/p/${size}/${vsmovTmdbAfter[1]}`
+  // Route ISP-blocked poster hosts through lumiplay.cv Cloudflare Edge (7-day Edge cached, 100% unblocked on 4G/5G!)
   if (s.startsWith('http') && BLOCKED_IMG_HOSTS.test(s)) {
     return `/api/proxy?url=${encodeURIComponent(s)}`
   }

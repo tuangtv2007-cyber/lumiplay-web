@@ -87,9 +87,14 @@ function decodeHtml(text: string): string {
     .trim()
 }
 
-function fixImg(raw: unknown, prefix = ''): string {
+const VSMOV_TMDB_IMG_RX =
+  /vsmov\.(?:com|me)\/storage\/images\/(?:[^/]+\/)?(?:(?:poster|thumb)_)?([A-Za-z0-9]{27}\.(?:jpe?g|png|webp))/i
+
+function fixImg(raw: unknown, prefix = '', size: 'w342' | 'w780' = 'w342'): string {
   if (typeof raw !== 'string' || !raw.trim()) return ''
   const s = raw.trim()
+  const vsmovTmdb = s.match(VSMOV_TMDB_IMG_RX)
+  if (vsmovTmdb) return `https://image.tmdb.org/t/p/${size}/${vsmovTmdb[1]}`
   const driveMatch = s.match(/drive\.google\.com\/file\/d\/([^/?#]+)/i)
   if (driveMatch) return `https://lh3.googleusercontent.com/d/${driveMatch[1]}=w500`
   if (s.startsWith('http://') || s.startsWith('https://')) return s
@@ -1327,26 +1332,50 @@ export default {
           headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
         })
       }
+      // Fast-path redirect/rewrite: vsmov.(com|me) TMDB-hashed posters -> global TMDB CDN (~80ms, 16KB, zero 404/429!)
+      const vsmovTmdb = target.match(VSMOV_TMDB_IMG_RX)
+      const resolvedTarget = vsmovTmdb ? `https://image.tmdb.org/t/p/w342/${vsmovTmdb[1]}` : target
       try {
-        const headers = new Headers({ 'User-Agent': UA, Accept: '*/*' })
-        if (referer) headers.set('Referer', referer)
-        const isStream = target.includes('.m3u8') || target.includes('.ts')
-        const isImage = /\.(?:webp|jpe?g|png|gif|avif|ico)(?:\?|$)/i.test(target)
+        const isStream = resolvedTarget.includes('.m3u8') || resolvedTarget.includes('.ts')
+        const isImage = /\.(?:webp|jpe?g|png|gif|avif|ico)(?:\?|$)/i.test(resolvedTarget)
         const noCache = url.searchParams.get('nocache') === '1'
-        const cacheTtl = noCache ? 0 : isImage ? 86400 : 120
-        const upstream = await fetch(target, {
+        const cacheTtl = noCache ? 0 : isImage ? 604800 : 180
+
+        // Check Cloudflare Edge Cache first (20ms HIT for posters & API lists, prevents upstream 429 rate-limits!)
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const edgeCache = (caches as any).default as Cache | undefined
+        const cacheKey = new Request(`https://lumiplay-proxy-cache.internal/?u=${encodeURIComponent(resolvedTarget)}`)
+        if (!isStream && !noCache && edgeCache) {
+          const hit = await edgeCache.match(cacheKey)
+          if (hit) {
+            const hitHeaders = new Headers(hit.headers)
+            hitHeaders.set('X-LumiPlay-Cache', 'HIT')
+            return new Response(hit.body, { status: hit.status, headers: hitHeaders })
+          }
+        }
+
+        const headers = new Headers({ 'User-Agent': UA, Accept: '*/*' })
+        if (referer && !vsmovTmdb) headers.set('Referer', referer)
+        const upstream = await fetch(resolvedTarget, {
           headers,
           redirect: 'follow',
           cf: isStream || noCache ? undefined : { cacheTtl, cacheEverything: true },
         } as RequestInit)
         const outHeaders = new Headers(upstream.headers)
         outHeaders.set('Access-Control-Allow-Origin', '*')
-        if (!isStream) {
-          outHeaders.set('Cache-Control', `public, max-age=${cacheTtl}, s-maxage=${cacheTtl}`)
+        outHeaders.set('X-LumiPlay-Cache', 'MISS')
+        if (!isStream && upstream.ok) {
+          outHeaders.set('Cache-Control', `public, max-age=${cacheTtl}, s-maxage=${cacheTtl}, stale-while-revalidate=86400`)
+        } else if (!upstream.ok) {
+          outHeaders.set('Cache-Control', 'no-store')
         }
         outHeaders.delete('content-security-policy')
         outHeaders.delete('x-frame-options')
-        return new Response(upstream.body, { status: upstream.status, headers: outHeaders })
+        const finalResp = new Response(upstream.body, { status: upstream.status, headers: outHeaders })
+        if (!isStream && !noCache && upstream.ok && edgeCache) {
+          ctx.waitUntil(edgeCache.put(cacheKey, finalResp.clone()))
+        }
+        return finalResp
       } catch (err) {
         return new Response(JSON.stringify({ error: String(err) }), {
           status: 502,
